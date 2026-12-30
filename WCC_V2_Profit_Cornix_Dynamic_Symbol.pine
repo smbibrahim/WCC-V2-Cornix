@@ -1,0 +1,557 @@
+//@version=5
+
+strategy(title = "WCC V2 Profit | Dynamic Pair", shorttitle = "WCC V2", overlay = true,
+   initial_capital = 1000, pyramiding = 1, calc_on_order_fills = false, calc_on_every_tick = false,
+   process_orders_on_close = false, default_qty_type = strategy.fixed, default_qty_value = 1,
+   commission_type = strategy.commission.percent, commission_value = 0.04, slippage = 0,
+   margin_long = 5, margin_short = 5, max_lines_count = 500)
+// 20x notional sizing with 2% equity allocated to initial collateral + entry fee.
+// TradingView margin simulation is NOT Binance isolated liquidation or funding.
+// Original WCC signal/state machine and native dynamic trailing logic retained.
+
+
+// VARIABLES
+// ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+var bool longCond = na, var bool shortCond = na
+var bool XlongCond = na, var bool XshortCond = na
+var int CondIni_long0 = 0, var int CondIni_short0 = 0
+var int CondIni_long = 0, var int CondIni_short = 0
+var int CondIniX0 = 0, var int CondIniX = 0
+var float last_open_longCondition = na, var float last_open_shortCondition = na
+var int last_longCondition0 = na, var int last_shortCondition0 = na
+var int last_longCondition = na, var int last_shortCondition = na
+var int last_XlongCondition0 = na, var int last_XshortCondition0 = na
+var int last_XlongCondition = na, var int last_XshortCondition = na
+var float ts = 0.0
+var bool long_ts = na, var bool short_ts = na
+var bool long_ts_last_minute = na, var bool short_ts_last_minute = na
+var bool long_ts_pump_last_minute = na, var bool short_ts_pump_last_minute = na
+var bool long_ts_pump = na, var bool short_ts_pump = na
+var int last_long_ts_pump = na, var int last_short_ts_pump = na
+var int last_long_ts = na, var int last_short_ts = na
+var int CondIni_long_sl = 0, var int CondIni_short_sl = 0
+var bool Final_Long_sl0 = na, var bool Final_Short_sl0 = na
+var bool Final_Long_sl = na, var bool Final_Short_sl = na
+var int last_long_sl = na, var int last_short_sl = na
+var bool Final_XlongCondition0 = na, var bool Final_XshortCondition0 = na
+var bool Final_XlongCondition = na, var bool Final_XshortCondition = na
+var int CondIni_Xlong0 = 0, var int CondIni_Xshort0 = 0
+var int CondIni_Xlong = 0, var int CondIni_Xshort = 0
+var bool Final_longCondition0 = na, var bool Final_shortCondition0 = na
+var bool Final_longCondition = na, var bool Final_shortCondition = na
+var bool Final_Long_ts = na, var bool Final_Short_ts = na
+
+// INITIAL SETTINGS
+// ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+Position = input.string("BOTH", "POSITIONS", options = ["BOTH","LONG","SHORT"])
+src = hlc3, src2 = hl2
+is_Long = Position == "SHORT" ? na : true
+is_Short = Position == "LONG" ? na : true
+
+// T3
+// ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+T3_len = input.int(96, "T3 LENGTH", minval = 2)
+a1 = input.float(0.5, "T3 VOLUME FACTOR", step = 0.1, minval = 0.1)
+
+T3(_src,_T3_len,_a1)=>
+    e1=ta.ema(_src, _T3_len)
+    e2=ta.ema(e1,_T3_len)
+    e3=ta.ema(e2,_T3_len)
+    e4=ta.ema(e3,_T3_len)
+    e5=ta.ema(e4,_T3_len)
+    e6=ta.ema(e5,_T3_len)
+    c1=-_a1*_a1*_a1
+    c2=3*_a1*_a1+3*_a1*_a1*_a1
+    c3=-6*_a1*_a1-3*_a1-3*_a1*_a1*_a1
+    c4=1+3*_a1+_a1*_a1*_a1+3*_a1*_a1
+    _T3=c1*e6+c2*e5+c3*e4+c4*e3
+    _T3
+
+T3_Rising = T3(src,T3_len,a1) > T3(src,T3_len,a1)[1]
+T3_Falling = T3(src,T3_len,a1) < T3(src,T3_len,a1)[1]
+T3_Rising2 = T3(src2,T3_len,a1) > T3(src2,T3_len,a1)[1]
+T3_Falling2 = T3(src2,T3_len,a1) < T3(src2,T3_len,a1)[1]
+
+T3_color = T3_Rising ? color.green : T3_Falling ? color.red : color.yellow
+
+//plot(T3(src,T3_len,a1), color=T3_color, linewidth = 3, title= "T3")
+
+// RANGE FILTER
+// ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+per = input.int(16, title="SAMPLING PERIOD", minval=1)
+mult = input.float(1.6, title="RANGE MULTIPLIER", minval=0.1, step = 0.1)
+
+Range_filter(_src, _per, _mult)=>
+    var float _upward = 0.0
+    var float _downward = 0.0
+    wper      = (_per*2) - 1
+    avrng     = ta.ema(math.abs(_src - _src[1]), _per)
+    _smoothrng = ta.ema(avrng, wper)*_mult
+    _filt  = _src
+    _filt := _src > nz(_filt[1]) ? ((_src-_smoothrng) < nz(_filt[1]) ? nz(_filt[1]) : (_src-_smoothrng)) : ((_src+_smoothrng) > nz(_filt[1]) ? nz(_filt[1]) : (_src+_smoothrng))
+    _upward := _filt > _filt[1] ? nz(_upward[1]) + 1 : _filt < _filt[1] ? 0 : nz(_upward[1])
+    _downward := _filt < _filt[1] ? nz(_downward[1]) + 1 : _filt > _filt[1] ? 0 : nz(_downward[1])
+    [_smoothrng,_filt,_upward,_downward]
+
+[smoothrng, filt, upward, downward] = Range_filter(src, per, mult)
+[_, _, upward2, downward2] = Range_filter(src2, per, mult)
+
+hband = filt + smoothrng
+lband = filt - smoothrng
+
+// ADX MasaNakamura version
+// ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+ADX_len = input.int(18, title="ADX LENGTH", minval = 1)
+th = input.int(34, title="ADX THRESHOLD", minval = 0)
+
+calcADX(_ADX_len)=>
+    var float SmoothedTrueRange = 0.0
+    var float SmoothedDirectionalMovementPlus = 0.0
+    var float SmoothedDirectionalMovementMinus = 0.0
+    TrueRange = math.max(math.max(high-low, math.abs(high-nz(close[1]))), math.abs(low-nz(close[1])))
+    DirectionalMovementPlus = high-nz(high[1]) > nz(low[1])-low ? math.max(high-nz(high[1]), 0): 0
+    DirectionalMovementMinus = nz(low[1])-low > high-nz(high[1]) ? math.max(nz(low[1])-low, 0): 0
+    SmoothedTrueRange := nz(SmoothedTrueRange[1]) - (nz(SmoothedTrueRange[1])/_ADX_len) + TrueRange
+    SmoothedDirectionalMovementPlus := nz(SmoothedDirectionalMovementPlus[1]) - (nz(SmoothedDirectionalMovementPlus[1])/_ADX_len) + DirectionalMovementPlus
+    SmoothedDirectionalMovementMinus := nz(SmoothedDirectionalMovementMinus[1]) - (nz(SmoothedDirectionalMovementMinus[1])/_ADX_len) + DirectionalMovementMinus
+    _DIPlus = SmoothedDirectionalMovementPlus / SmoothedTrueRange * 100
+    _DIMinus = SmoothedDirectionalMovementMinus / SmoothedTrueRange * 100
+    DX = math.abs(_DIPlus-_DIMinus) / (_DIPlus+_DIMinus)*100
+    _ADX = ta.sma(DX, _ADX_len)
+    [_DIPlus,_DIMinus,_ADX]
+ 
+[DIPlus, DIMinus, ADX] = calcADX(ADX_len)
+
+//macol = DIPlus > DIMinus and ADX > th ? color.lime : DIPlus < DIMinus and ADX > th ? color.red : color.orange
+//barcolor(color = macol, title = "ADX")
+
+// SAR
+// ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+Sst = 0.31 //input (0.31, "SAR STAR", step=0.01, minval = 0.01)
+Sinc = 0.2 //input (0.2, "SAR INC", step=0.01, minval = 0.01)
+Smax = 0.12 //input (0.12, "SAR MAX", step=0.01, minval = 0.01)
+
+SAR = ta.sar(Sst, Sinc, Smax)
+
+
+// RSI 
+// ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+RSI_len = input.int(28, "RSI LENGTH", minval = 1)
+RSI_obos = input.int(56,title="RSI CENTER LINE", minval = 1)
+
+RSI = ta.rsi(src, RSI_len)
+
+// MACD
+// ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+fast_length = input.int(15, title="MACD FAST LENGTH", minval = 1)
+slow_length = input.int(55, title="MACD SLOW LENGTH", minval = 1)
+signal_length = input.int(13, title="MACD SIGNAL SMOOTHING", minval = 1, maxval = 50)
+
+[_,_,hist] = ta.macd(src,fast_length,slow_length,signal_length)
+
+// STRATEGY
+// ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+Act_not_conf = false //input(false, "ACTIVATE NOT CONFIRMED SIGNALS")
+
+longCond := ((high > hband and upward > 0) or (high > hband and upward2 > 0)) and (DIPlus > DIMinus and ADX > th) 
+   and (SAR < close) and ((T3_Rising) or (T3_Rising2)) and (RSI > RSI_obos) and (hist > 0) and volume > ta.sma(volume,30)*0.5
+   
+shortCond := ((low < lband and downward > 0) or (low < lband and downward2 > 0)) and (DIPlus < DIMinus and ADX > th) 
+   and (SAR > close) and ((T3_Falling) or (T3_Falling2)) and (RSI < RSI_obos) and (hist < 0) and volume > ta.sma(volume,30)*0.5
+
+XlongCond := (low < hband and downward > 0) and not (DIPlus < DIMinus and ADX > th) and (SAR > close) and (T3_Falling)
+XshortCond := (high > lband and upward > 0) and not (DIPlus > DIMinus and ADX > th) and (SAR < close) and (T3_Rising)
+
+CondIni_long0 := longCond ? 1 : shortCond ? -1 : CondIni_long0[1]
+CondIni_short0 := longCond ? 1 : shortCond ? -1 : CondIni_short0[1]
+
+longCondition0 = (longCond and CondIni_long0[1] == -1)
+shortCondition0 = (shortCond and CondIni_short0[1] == 1)
+
+CondIni_long := longCond[1] ? 1 : shortCond[1] ? -1 : CondIni_long[1]
+CondIni_short := longCond[1] ? 1 : shortCond[1] ? -1 : CondIni_short[1]
+
+longCondition = (longCond[1] and CondIni_long[1] == -1)
+shortCondition = (shortCond[1] and CondIni_short[1] == 1)
+
+CondIniX0 := XlongCond ? 1 : XshortCond ? -1 : CondIniX0[1]
+
+XlongCondition0 = XlongCond and CondIniX0[1] == -1
+XshortCondition0 = XshortCond and CondIniX0[1] == 1
+
+CondIniX := XlongCond[1] ? 1 : XshortCond[1] ? -1 : CondIniX[1]
+
+XlongCondition = XlongCond[1] and CondIniX[1] == -1
+XshortCondition = XshortCond[1] and CondIniX[1] == 1
+
+// Get the price of the last opened long or short
+
+last_open_long0 = math.max(SAR[1],hband)
+last_open_short0 = math.min(SAR[1],lband)
+
+last_open_longCondition := longCondition0 and not longCondition ? math.max(last_open_long0,open) :
+   longCondition and longCondition0[1] and not longCondition[1] ? math.max(math.max(last_open_long0[1],open[1]),close[1]) : longCondition ? open : nz(last_open_longCondition[1])
+last_open_shortCondition := shortCondition0 and not shortCondition ? math.min(last_open_short0, open) :
+   shortCondition and shortCondition0[1] and not shortCondition[1] ? math.min(math.min(last_open_short0[1],open[1]),close[1]) : shortCondition ? open : nz(last_open_shortCondition[1])
+
+// Check if your last postion was a long or a short
+
+last_longCondition0 := longCondition0 ? time : nz(last_longCondition0[1])
+last_shortCondition0 := shortCondition0 ? time : nz(last_shortCondition0[1])
+
+in_longCondition0 = last_longCondition0 > last_shortCondition0
+in_shortCondition0 = last_shortCondition0 > last_longCondition0
+
+last_longCondition := longCondition ? time : nz(last_longCondition[1])
+last_shortCondition := shortCondition ? time : nz(last_shortCondition[1])
+
+in_longCondition = last_longCondition > last_shortCondition
+in_shortCondition = last_shortCondition > last_longCondition
+
+last_XlongCondition0 := XlongCondition0 ? time : nz(last_XlongCondition0[1])
+last_XshortCondition0 := XshortCondition0 ? time : nz(last_XshortCondition0[1])
+
+in_longConditionX0 = last_longCondition > last_XlongCondition0
+in_shortConditionX0 = last_shortCondition > last_XshortCondition0
+
+last_XlongCondition := XlongCondition ? time : nz(last_XlongCondition[1])
+last_XshortCondition := XshortCondition ? time : nz(last_XshortCondition[1])
+
+in_longConditionX = last_longCondition > last_XlongCondition
+in_shortConditionX = last_shortCondition > last_XshortCondition
+
+// TRAILING STOP
+// ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+tsi = input.float(1.3, "TRAILING STOP ACTIVATION %", step = 0.1, group="░░░░░💹TRAILING SETTING💹░░░░░")
+ts_low_profit = input.float(0.7, "TRAILING STOP OFFSET % (PROFIT=0.5%)", step = 0.05, minval = 0.01, group="░░░░░💹TRAILING SETTING💹░░░░░")
+ts_high_profit = input.float(0.25, "TRAILING STOP OFFSET % (PROFIT=10%)", step = 0.05, minval = 0.1, group="░░░░░💹TRAILING SETTING💹░░░░░")
+
+// Dynamic Trailing Stop linear extrapolation / interpolation according with profit
+
+ts_dynamic(x)=>
+    // Interpolate from the low-profit offset at 0.5% profit to the
+    // high-profit offset at 10% profit, clamping outside that range.
+    float clampedProfit = math.max(0.5, math.min(x, 10.0))
+    float interpolatedOffset = ts_low_profit + ((ts_high_profit - ts_low_profit) / 9.5) * (clampedProfit - 0.5)
+    math.max(math.min(interpolatedOffset, math.max(ts_low_profit, ts_high_profit)), math.min(ts_low_profit, ts_high_profit))
+
+long_profit = math.abs(((high-last_open_longCondition)/last_open_longCondition)*100)
+short_profit = math.abs(((low-last_open_shortCondition)/last_open_shortCondition)*100)
+
+ts := in_longCondition ? ts_dynamic(long_profit) : ts_dynamic(short_profit)
+
+// TS Conditions
+
+long_ts := (is_Long and high >= (close*(1+(ts/100))) and high >= (last_open_longCondition*(1+(tsi/100))) 
+   and (high >= hband*(1+(ts/100))) and not (shortCondition0 and Act_not_conf) and in_longCondition and in_longConditionX)
+
+long_ts_last_minute := (barstate.isconfirmed and high < (close*(1+(ts/100))) 
+   and (high > ((last_open_longCondition*(1+(tsi/100)))*(1+(ts/100)))) and (high >= hband*(1+(ts/100))) 
+   and is_Long and not (shortCondition0 and Act_not_conf) and in_longCondition and in_longConditionX)
+
+short_ts := (is_Short and low <= (close*(1-(ts/100))) and low <= (last_open_shortCondition*(1-(tsi/100))) 
+   and (low <= lband*(1-(ts/100))) and not (longCondition0 and Act_not_conf) and in_shortCondition and in_shortConditionX)
+
+short_ts_last_minute := (barstate.isconfirmed and low > (close*(1-(ts/100))) 
+   and (low < ((last_open_shortCondition*(1-(tsi/100)))*(1-(ts/100)))) and (low <= lband*(1-(ts/100))) 
+   and is_Short and not (longCondition0 and Act_not_conf) and in_shortCondition and in_shortConditionX)
+   
+// Ts for Pumps
+
+ts_pump_long_profit = math.abs(((high-last_open_longCondition)/last_open_longCondition)*100)
+ts_pump_short_profit = math.abs(((low-last_open_shortCondition)/last_open_shortCondition)*100)
+
+ts_pump = in_longCondition0 ? ts_dynamic(ts_pump_long_profit) : ts_dynamic(ts_pump_short_profit)
+
+Act_ts_pump = 1.0 //input(1.0, "TRAILING STOP FOR PUMPS ACTIVATION % ", step = 0.1)
+
+long_ts_pump := is_Long and longCondition0 and not longCondition and high > ((last_open_longCondition*(1+(Act_ts_pump/100)))*(1+(ts_pump/100))) 
+   and high > last_open_longCondition*(1+(Act_ts_pump/100)) and high >= (close*(1+(ts_pump/100))) and Act_not_conf
+
+long_ts_pump_last_minute := barstate.isconfirmed and high < (close*(1+(ts_pump/100))) 
+   and high > ((last_open_longCondition*(1+(Act_ts_pump/100)))*(1+(ts_pump/100))) and is_Long and longCondition0 and not longCondition 
+   and high > last_open_longCondition*(1+(Act_ts_pump/100)) and Act_not_conf
+   
+short_ts_pump := is_Short and shortCondition0 and not shortCondition and low < ((last_open_shortCondition*(1-(Act_ts_pump/100)))*(1-(ts_pump/100))) 
+   and low < last_open_shortCondition*(1-(Act_ts_pump/100)) and low <= (close*(1-(ts_pump/100))) and Act_not_conf
+
+short_ts_pump_last_minute := barstate.isconfirmed and low > (close*(1-(ts_pump/100))) 
+   and low < ((last_open_shortCondition*(1-(Act_ts_pump/100)))*(1-(ts_pump/100))) and is_Short and shortCondition0 and not shortCondition 
+   and low < last_open_shortCondition*(1-(Act_ts_pump/100)) and Act_not_conf
+
+// Get the time of the last ts close
+
+last_long_ts := long_ts or long_ts_last_minute ? time : nz(last_long_ts[1])
+last_short_ts := short_ts or short_ts_last_minute ? time : nz(last_short_ts[1])
+
+Final_Long_ts := ((long_ts or long_ts_last_minute) and last_longCondition > nz(last_long_ts[1]) and last_longCondition > nz(last_long_sl[1]))
+Final_Short_ts := ((short_ts or short_ts_last_minute) and last_shortCondition > nz(last_short_ts[1]) and last_shortCondition > nz(last_short_sl[1]))
+
+last_long_ts_pump := long_ts_pump or long_ts_pump_last_minute ? time : nz(last_long_ts_pump[1])
+last_short_ts_pump := short_ts_pump or short_ts_pump_last_minute ? time : nz(last_short_ts_pump[1])
+
+Final_Long_ts_pump = ((long_ts_pump or long_ts_pump_last_minute) and last_longCondition0 > nz(last_long_ts_pump[1]))
+Final_Short_ts_pump = ((short_ts_pump or short_ts_pump_last_minute) and last_shortCondition0 > nz(last_short_ts_pump[1]))
+
+Closing_long_ts = long_ts_last_minute or (Final_Long_ts and close < (last_open_longCondition*(1+(0.05/100))))
+Closing_short_ts = short_ts_last_minute or (Final_Short_ts and close > (last_open_shortCondition*(1-(0.05/100))))
+
+Color_Closing_long_ts = (high < (close*(1+(ts/100))) and (high > ((last_open_longCondition*(1+(tsi/100)))*(1+(ts/100)))) 
+   and (high >= hband*(1+(ts/100))) and is_Long and not (shortCondition0 and Act_not_conf) and in_longCondition and in_longConditionX) ? color.yellow : 
+   (Final_Long_ts and close < (last_open_longCondition*(1+(0.05/100)))) ? color.red : color.white
+   
+Color_Closing_short_ts = (low > (close*(1-(ts/100))) and (low < ((last_open_shortCondition*(1-(tsi/100)))*(1-(ts/100)))) 
+   and (low <= lband*(1-(ts/100))) and is_Short and not (longCondition0 and Act_not_conf) and in_shortCondition and in_shortConditionX) ? color.yellow : 
+   (Final_Short_ts and close > (last_open_shortCondition*(1-(0.05/100)))) ? color.red : color.white
+ 
+// STOP LOSS
+// ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+Act_sl = input.bool(false, "ACTIVATE STOP LOSS", group="░░░░░💹TRAILING SETTING💹░░░░░")
+sl = input.float(3.0, "STOP LOSS %", step = 0.1, minval = 0.1, group="░░░░░💹TRAILING SETTING💹░░░░░")
+
+long_sl = Act_sl and is_Long and low <= ((1-(sl/100))*last_open_longCondition) and not (open < ((1-(sl/100))*last_open_longCondition)) 
+short_sl = Act_sl and is_Short and high >= ((1+(sl/100))*last_open_shortCondition) and not (open > ((1+(sl/100))*last_open_shortCondition))
+
+// Sl
+
+Final_Long_sl0 := Position == "BOTH" ? long_sl and CondIni_long_sl[1] == -1 and not Final_Long_ts and not shortCondition and not (shortCondition0 and Act_not_conf) : 
+   long_sl and CondIni_long_sl[1] == -1 and not Final_Long_ts
+   
+Final_Short_sl0 := Position == "BOTH" ? short_sl and CondIni_short_sl[1] == -1 and not Final_Short_ts and not longCondition and not (longCondition0 and Act_not_conf) : 
+   short_sl and CondIni_short_sl[1] == -1 and not Final_Short_ts
+
+// Get the time of the last sl close
+
+last_long_sl := Final_Long_sl ? time : nz(last_long_sl[1])
+last_short_sl := Final_Short_sl ? time : nz(last_short_sl[1])
+
+Final_Long_sl := Final_Long_sl0 and last_longCondition > nz(last_long_ts[1]) and last_longCondition > nz(last_long_sl[1])
+Final_Short_sl := Final_Short_sl0 and last_shortCondition > nz(last_short_ts[1]) and last_shortCondition > nz(last_short_sl[1])
+
+// SIGNALS
+// ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+// long & short
+
+Final_longCondition := is_Long and longCondition and not Final_shortCondition0 and not (Final_longCondition0[1] and not Final_Long_ts_pump[1])
+Final_shortCondition := is_Short and shortCondition and not Final_longCondition0 and not (Final_shortCondition0[1] and not Final_Short_ts_pump[1])
+
+//plotshape(Final_longCondition, title = "Long Signal", style=shape.triangleup, location=location.belowbar, color = color.blue, transp = 0, size=size.tiny)
+//plotshape(Final_shortCondition, title = "Short Signal", style=shape.triangledown, location=location.abovebar, color = #FF0000, transp = 0, size=size.tiny)
+
+
+// Xlong0 & Xshort0
+
+CondIni_Xlong0 := Final_Long_ts or Final_Short_ts or Final_Long_sl or Final_XlongCondition0 or Final_XlongCondition or Final_shortCondition0 or Final_shortCondition ? 1 : 
+   Final_longCondition0 or Final_longCondition ? -1 : nz(CondIni_Xlong0[1])
+   
+CondIni_Xshort0 := Final_Long_ts or Final_Short_ts or Final_Short_sl or Final_XshortCondition0 or Final_XshortCondition or Final_longCondition0 or Final_longCondition ? 1 : 
+   Final_shortCondition0 or Final_shortCondition ? -1 : nz(CondIni_Xshort0[1])
+
+Final_XlongCondition0 := (Position == "SHORT" ? na : Position == "BOTH" ? (XlongCondition0 and last_longCondition > last_XlongCondition0[1]) : 
+   ((shortCondition0 and last_longCondition > last_shortCondition0[1]) or (XlongCondition0 and last_longCondition > last_XlongCondition0[1]))) 
+   and CondIni_Xlong0 == -1 and not Final_longCondition0 and not Final_shortCondition0 and not Final_longCondition and not Final_shortCondition
+   
+Final_XshortCondition0 := (Position == "LONG" ? na : Position == "BOTH" ? (XshortCondition0 and last_shortCondition > last_XshortCondition0[1]) :
+   ((longCondition0 and last_shortCondition > last_longCondition0[1]) or (XshortCondition0 and last_shortCondition > last_XshortCondition0[1]))) 
+   and CondIni_Xshort0 == -1 and not Final_longCondition0 and not Final_shortCondition0 and not Final_longCondition and not Final_shortCondition
+   
+// Xlong & Xshort
+
+CondIni_Xlong := Final_Long_ts or Final_Short_ts or Final_Long_sl or Final_XlongCondition or Final_shortCondition0 or Final_shortCondition ? 1 : 
+   Final_longCondition0 or Final_longCondition ? -1 : nz(CondIni_Xlong[1])
+   
+CondIni_Xshort := Final_Long_ts or Final_Short_ts or Final_Short_sl or Final_XshortCondition or Final_longCondition0 or Final_longCondition ? 1 : 
+   Final_shortCondition0 or Final_shortCondition ? -1 : nz(CondIni_Xshort[1])
+
+Final_XlongCondition := (Position == "SHORT" ? na : Position == "BOTH" ? (XlongCondition and last_longCondition > last_XlongCondition[1]) : 
+   ((shortCondition and last_longCondition > last_shortCondition[1]) or (XlongCondition and last_longCondition > last_XlongCondition[1]))) 
+   and CondIni_Xlong == -1 and not Final_longCondition0 and not Final_shortCondition0
+   
+Final_XshortCondition := (Position == "LONG" ? na : Position == "BOTH" ? (XshortCondition and last_shortCondition > last_XshortCondition[1]) :
+   ((longCondition and last_shortCondition > last_longCondition[1]) or (XshortCondition and last_shortCondition > last_XshortCondition[1]))) 
+   and CondIni_Xshort == -1 and not Final_longCondition0 and not Final_shortCondition0
+
+Final_XL = (Final_XlongCondition0 and Act_not_conf) or (Final_XlongCondition and not Act_not_conf)
+Final_XS = (Final_XshortCondition0 and Act_not_conf) or (Final_XshortCondition and not Act_not_conf)
+
+//plotshape(Final_XL, title = "XL Signal", text = "XL", style=shape.triangledown, location=location.abovebar, color = color.orange, transp = 0, size=size.tiny)
+//plotshape(Final_XS, title = "XS Signal", text = "XS", style=shape.triangleup, location=location.belowbar, color = color.aqua, transp = 0, size=size.tiny)
+
+// Actual entry/exit and optional stop plots are drawn from broker-emulator data below.
+// Final Long & Short Counter
+
+if Final_Long_ts or Final_Long_sl or Final_XlongCondition
+    CondIni_long := -1
+    CondIni_long0 := -1
+    
+if Final_Short_ts or Final_Short_sl or Final_XshortCondition
+    CondIni_short := 1
+    CondIni_short0 := 1
+
+if Final_longCondition
+    CondIni_long0 := 1
+
+if Final_shortCondition
+    CondIni_short0 := -1
+    
+// Final SL Counter
+
+CondIni_long_sl := Final_Long_sl or Final_shortCondition0 or Final_shortCondition or Final_XlongCondition ? 1 : Final_longCondition0 or Final_longCondition ? -1 : CondIni_long_sl[1]
+
+CondIni_short_sl := Final_Short_sl or Final_longCondition0 or Final_longCondition or Final_XshortCondition ? 1 : Final_shortCondition0 or Final_shortCondition ? -1 : CondIni_short_sl[1]
+    
+
+// BACKTESTING
+// ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+
+Act_BT = true //input(true, "ACTIVATE BACKTEST", group="░░░░░💹BACKTESTING💹░░░░░")
+
+BT_Final_longCondition = Position == "SHORT" ? na : (longCondition0 and not in_longCondition) or (Final_Long_ts and longCond) or (longCondition0 and not longCondition) or
+   (longCondition0 and CondIni_long[1] == -1) and not (Final_Long_ts[1] and longCond) and not (Final_Long_ts[1] and longCond[1])
+BT_Final_shortCondition = Position == "LONG" ? na : (shortCondition0 and not in_shortCondition) or (Final_Short_ts and shortCond) or (shortCondition0 and not shortCondition) or
+   (shortCondition0 and CondIni_short[1] == 1) and not (Final_Short_ts[1] and shortCond) and not (Final_Short_ts[1] and shortCond[1])
+
+
+start_date = input.time(title="Start Date", defval=timestamp("1 JAN 2022 09:30:00 +00"), group="░░░░░💹BACKTESTING💹░░░░░")
+end_date = input.time(title="End Date", defval=timestamp("31 AUG 2034 23:59:00 +00"), group="░░░░░💹BACKTESTING💹░░░░░")     
+testPeriod  = time >= start_date and time <= end_date ? true : false
+
+
+
+// ─── POSITION SIZING ───────────────────────────────────────────────────
+// The 2% budget includes initial margin and entry commission.
+// With SL disabled this is a collateral budget, not a guaranteed 2% maximum loss.
+equityRiskPct = input.float(2.0, "Equity collateral budget %", minval = 0.01, maxval = 100, step = 0.1, group = "Position sizing")
+qtyStep = input.float(0.001, "Quantity step", minval = 0.000001, step = 0.001, group = "Position sizing")
+float leverage = 20.0
+float entryFeeRate = 0.0004
+float equityBudget = math.max(strategy.equity, 0) * equityRiskPct / 100
+float rawQty = equityBudget / (close * syminfo.pointvalue * (1 / leverage + entryFeeRate))
+float orderQty = math.floor(rawQty / qtyStep + 1e-9) * qtyStep
+
+// The next available tick is the order fill; sizing uses the signal close.
+// Only quantity validity gates an order (no additional technical filter).
+bool submitLong = BT_Final_longCondition and Act_BT and testPeriod and orderQty > 0
+bool submitShort = BT_Final_shortCondition and Act_BT and testPeriod and orderQty > 0
+
+// Original WCC dynamic trailing and optional loss distances, in ticks.
+pips_corection = 1 / syminfo.mintick
+float longTrailTicks = math.abs((last_open_longCondition * (1 + tsi / 100)) - last_open_longCondition) * pips_corection
+float shortTrailTicks = math.abs((last_open_shortCondition * (1 - tsi / 100)) - last_open_shortCondition) * pips_corection
+float longOffsetTicks = high * (ts / 100) * pips_corection
+float shortOffsetTicks = low * (ts / 100) * pips_corection
+float longLossTicks = Act_sl ? math.abs((last_open_longCondition * (1 - sl / 100)) - last_open_longCondition) * pips_corection : na
+float shortLossTicks = Act_sl ? math.abs((last_open_shortCondition * (1 + sl / 100)) - last_open_shortCondition) * pips_corection : na
+
+// Dynamic Cornix pair formatting. Example: SOLUSDT.P -> #SOL/USDT.
+string cornixPair = "#" + syminfo.basecurrency + "/" + syminfo.currency
+string cornixCloseCommand = "/close " + cornixPair
+
+// Cornix accepts numeric TP/SL fields. These are deliberately distant
+// 50%-from-entry reference levels; the strategy's real exits remain its
+// original native dynamic trailing / optional SL orders.
+float cornixLongTarget = math.round_to_mintick(close * 1.5)
+float cornixLongStop = math.round_to_mintick(close * 0.5)
+float cornixShortTarget = math.round_to_mintick(close * 0.5)
+float cornixShortStop = math.round_to_mintick(close * 1.5)
+
+string cornixLongEntryMessage = "📟  Pair: " + cornixPair +
+     "\nExchange: BINANCE FUTURES" +
+     "\nDirection: LONG" +
+     "\nLeverage: 20x (Isolated)" +
+     "\n\nEntry: " + str.tostring(close, format.mintick) +
+     "\nTarget: " + str.tostring(cornixLongTarget, format.mintick) +
+     "\nStoploss: " + str.tostring(cornixLongStop, format.mintick)
+
+string cornixShortEntryMessage = "📟  Pair: " + cornixPair +
+     "\nExchange: BINANCE FUTURES" +
+     "\nDirection: SHORT" +
+     "\nLeverage: 20x (Isolated)" +
+     "\n\nEntry: " + str.tostring(close, format.mintick) +
+     "\nTarget: " + str.tostring(cornixShortTarget, format.mintick) +
+     "\nStoploss: " + str.tostring(cornixShortStop, format.mintick)
+
+// Preserve original entry, exit, reversal and trailing calculations.
+// Only attach Cornix-compatible order-fill messages.
+if submitLong
+    strategy.entry("long", strategy.long, qty = orderQty, alert_message = cornixLongEntryMessage)
+if submitShort
+    strategy.entry("short", strategy.short, qty = orderQty, alert_message = cornixShortEntryMessage)
+
+strategy.exit("✅", "long", trail_points = longTrailTicks, trail_offset = longOffsetTicks, loss = longLossTicks, alert_message = cornixCloseCommand)
+strategy.exit("✅", "short", trail_points = shortTrailTicks, trail_offset = shortOffsetTicks, loss = shortLossTicks, alert_message = cornixCloseCommand)
+strategy.close("long", when = Final_XlongCondition0, comment = "⚠️", alert_message = cornixCloseCommand)
+strategy.close("short", when = Final_XshortCondition0, comment = "⚠️", alert_message = cornixCloseCommand)
+
+// ─── ACCURATE CHART PLOTS ───────────────────────────────────────────────
+// Yellow: actual filled average entry, visible only while in a trade.
+// Green/red: actual exit fill from closedtrades, not a stale target.
+// Red SL: optional submitted fixed loss level, not a guaranteed fill.
+// Native trailing order's internal intrabar stop is not available to this
+// script. Do not use an inferred trailing level as an actual exit/TP price.
+showEntry = input.bool(true, "Actual entry lines", group = "Chart plots")
+showExit = input.bool(true, "Actual exit markers and lines", group = "Chart plots")
+showSL = input.bool(true, "Fixed SL line (only if enabled)", group = "Chart plots")
+showActivation = input.bool(false, "Trailing activation reference (not TP)", group = "Chart plots")
+showSignals = input.bool(false, "Original WCC signal markers", group = "Chart plots")
+bool inLong = strategy.position_size > 0
+bool inShort = strategy.position_size < 0
+float filledEntry = strategy.position_avg_price
+float slLongLevel = inLong and Act_sl ? math.round_to_mintick(filledEntry - longLossTicks * syminfo.mintick) : na
+float slShortLevel = inShort and Act_sl ? math.round_to_mintick(filledEntry + shortLossTicks * syminfo.mintick) : na
+float trailLongActivation = inLong ? math.round_to_mintick(filledEntry + longTrailTicks * syminfo.mintick) : na
+float trailShortActivation = inShort ? math.round_to_mintick(filledEntry - shortTrailTicks * syminfo.mintick) : na
+
+plot(showEntry and inLong ? filledEntry : na, "Actual long entry", color = color.yellow, style = plot.style_linebr, linewidth = 1)
+plot(showEntry and inShort ? filledEntry : na, "Actual short entry", color = color.yellow, style = plot.style_linebr, linewidth = 1)
+plot(showSL ? slLongLevel : na, "Long submitted SL", color = color.red, style = plot.style_linebr, linewidth = 1)
+plot(showSL ? slShortLevel : na, "Short submitted SL", color = color.red, style = plot.style_linebr, linewidth = 1)
+plot(showActivation ? trailLongActivation : na, "Long trail activation reference", color = color.aqua, style = plot.style_linebr, linewidth = 1)
+plot(showActivation ? trailShortActivation : na, "Short trail activation reference", color = color.aqua, style = plot.style_linebr, linewidth = 1)
+plotshape(showSignals and Final_longCondition, text = "▲", style = shape.labelup, textcolor = color.white, color = #87CEEB, location = location.belowbar, title = "Buy signal (not fill)", size = size.tiny)
+plotshape(showSignals and Final_shortCondition, text = "▼", style = shape.labeldown, textcolor = color.white, color = color.red, location = location.abovebar, title = "Sell signal (not fill)", size = size.tiny)
+
+// Each closed trade gets its true historical fill levels, including trades
+// that opened and closed within one candle. TradingView keeps 500 line objects.
+int previousClosed = nz(strategy.closedtrades[1], 0)
+int latestClosed = strategy.closedtrades
+float exitFill = na
+color exitColor = na
+if latestClosed > previousClosed
+    for tradeNo = previousClosed to latestClosed - 1
+        int entryBar = strategy.closedtrades.entry_bar_index(tradeNo)
+        int exitBar = strategy.closedtrades.exit_bar_index(tradeNo)
+        float ep = strategy.closedtrades.entry_price(tradeNo)
+        float xp = strategy.closedtrades.exit_price(tradeNo)
+        color pnlColor = strategy.closedtrades.profit(tradeNo) > 0 ? color.lime : color.red
+        if showEntry
+            line.new(entryBar, ep, math.max(entryBar + 1, exitBar), ep, xloc = xloc.bar_index, color = color.yellow, style = line.style_dotted, width = 1)
+        if showExit
+            line.new(exitBar, xp, exitBar + 1, xp, xloc = xloc.bar_index, color = pnlColor, width = 2)
+        exitFill := xp
+        exitColor := pnlColor
+plot(showExit ? exitFill : na, "Actual exit fill", color = exitColor, style = plot.style_cross, linewidth = 3)
+
+// ─── CORNIX ORDER-FILL ALERTS ────────────────────────────────────────────
+// Create the TradingView alert using: Order fills only
+// Message field: {{strategy.order.alert_message}}
+// Entry field values use the signal-bar close, not a guaranteed exchange fill.
+// The 50% TP/SL values are distant Cornix parser references; actual strategy
+// exits continue to be controlled by the original trailing/optional SL logic.
+
+// Original signal bar coloring (visual only).
+os5 = 0.
+os5 := BT_Final_longCondition ? 1 : BT_Final_shortCondition ? 0 : os5[1]
+barcolor(os5 == 1 ? #0bdec5 : #e60b6a)
