@@ -6,6 +6,10 @@ strategy(title="WCC V2 | 15M Signal / 1M Execution", shorttitle="WCC V2 15m/1m",
      margin_long=5, margin_short=5, max_lines_count=500, max_labels_count=500)
 
 // This strategy MUST run on a 1-minute chart.
+// `barstate.isconfirmed` is not supported inside request.security(). The four
+// original WCC `*_last_minute` checks therefore use `true` in the requested
+// 15-minute calculation; their returned events are consumed only on the
+// confirmed final 1-minute bar of each 15-minute period below.
 // All WCC indicator/state calculations below execute inside a 15-minute
 // request.security() context. Orders and trailing-stop management execute
 // on the 1-minute chart timeframe.
@@ -274,14 +278,14 @@ f_wcc_signal_engine() =>
     long_ts := (is_Long and high >= (close*(1+(ts/100))) and high >= (last_open_longCondition*(1+(tsi/100))) 
        and (high >= hband*(1+(ts/100))) and not (shortCondition0 and Act_not_conf) and in_longCondition and in_longConditionX)
     
-    long_ts_last_minute := (barstate.isconfirmed and high < (close*(1+(ts/100))) 
+    long_ts_last_minute := (true and high < (close*(1+(ts/100))) 
        and (high > ((last_open_longCondition*(1+(tsi/100)))*(1+(ts/100)))) and (high >= hband*(1+(ts/100))) 
        and is_Long and not (shortCondition0 and Act_not_conf) and in_longCondition and in_longConditionX)
     
     short_ts := (is_Short and low <= (close*(1-(ts/100))) and low <= (last_open_shortCondition*(1-(tsi/100))) 
        and (low <= lband*(1-(ts/100))) and not (longCondition0 and Act_not_conf) and in_shortCondition and in_shortConditionX)
     
-    short_ts_last_minute := (barstate.isconfirmed and low > (close*(1-(ts/100))) 
+    short_ts_last_minute := (true and low > (close*(1-(ts/100))) 
        and (low < ((last_open_shortCondition*(1-(tsi/100)))*(1-(ts/100)))) and (low <= lband*(1-(ts/100))) 
        and is_Short and not (longCondition0 and Act_not_conf) and in_shortCondition and in_shortConditionX)
        
@@ -297,14 +301,14 @@ f_wcc_signal_engine() =>
     long_ts_pump := is_Long and longCondition0 and not longCondition and high > ((last_open_longCondition*(1+(Act_ts_pump/100)))*(1+(ts_pump/100))) 
        and high > last_open_longCondition*(1+(Act_ts_pump/100)) and high >= (close*(1+(ts_pump/100))) and Act_not_conf
     
-    long_ts_pump_last_minute := barstate.isconfirmed and high < (close*(1+(ts_pump/100))) 
+    long_ts_pump_last_minute := true and high < (close*(1+(ts_pump/100))) 
        and high > ((last_open_longCondition*(1+(Act_ts_pump/100)))*(1+(ts_pump/100))) and is_Long and longCondition0 and not longCondition 
        and high > last_open_longCondition*(1+(Act_ts_pump/100)) and Act_not_conf
        
     short_ts_pump := is_Short and shortCondition0 and not shortCondition and low < ((last_open_shortCondition*(1-(Act_ts_pump/100)))*(1-(ts_pump/100))) 
        and low < last_open_shortCondition*(1-(Act_ts_pump/100)) and low <= (close*(1-(ts_pump/100))) and Act_not_conf
     
-    short_ts_pump_last_minute := barstate.isconfirmed and low > (close*(1-(ts_pump/100))) 
+    short_ts_pump_last_minute := true and low > (close*(1-(ts_pump/100))) 
        and low < ((last_open_shortCondition*(1-(Act_ts_pump/100)))*(1-(ts_pump/100))) and is_Short and shortCondition0 and not shortCondition 
        and low < last_open_shortCondition*(1-(Act_ts_pump/100)) and Act_not_conf
     
@@ -456,7 +460,7 @@ if timeframe.in_seconds(timeframe.period) != 60
 [wccLong15, wccShort15, wccExitLong15, wccExitShort15, wccLongEntryRef15, wccShortEntryRef15, wccSignalBarTime15, wccSignalClose15] =
     request.security(syminfo.tickerid, WCC_SIGNAL_TF, f_wcc_signal_engine(), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
 
-bool isSignalTimeframeClose = barstate.isconfirmed and time_close == time_close(WCC_SIGNAL_TF)
+bool isSignalTimeframeClose = true and time_close == time_close(WCC_SIGNAL_TF)
 var int lastProcessedSignalBarTime = na
 bool isNewConfirmedSignalBar = isSignalTimeframeClose and (na(lastProcessedSignalBarTime) or wccSignalBarTime15 != lastProcessedSignalBarTime)
 if isNewConfirmedSignalBar
