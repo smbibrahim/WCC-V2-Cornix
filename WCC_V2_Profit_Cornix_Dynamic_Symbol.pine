@@ -4,7 +4,7 @@ strategy(title = "WCC V2 Profit | Dynamic Pair", shorttitle = "WCC V2", overlay 
    initial_capital = 1000, pyramiding = 1, calc_on_order_fills = false, calc_on_every_tick = false,
    process_orders_on_close = false, default_qty_type = strategy.fixed, default_qty_value = 1,
    commission_type = strategy.commission.percent, commission_value = 0.04, slippage = 0,
-   margin_long = 5, margin_short = 5, max_lines_count = 500, max_labels_count = 500,
+   margin_long = 5, margin_short = 5, max_lines_count = 500, max_labels_count = 500
 )
 // 20x notional sizing with 2% equity allocated to initial collateral + entry fee.
 // TradingView margin simulation is NOT Binance isolated liquidation or funding.
