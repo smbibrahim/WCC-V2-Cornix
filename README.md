@@ -57,3 +57,34 @@ The strategy now enables TradingView's native Bar Magnifier by default:
 - The chart marker is now drawn from the broker emulator's recorded closed-trade bar. There are no manual exchange-time inputs or fabricated exchange markers.
 
 Bar Magnifier improves historical fill simulation; it does not guarantee the same tick-level fill price/time as a live exchange or Cornix. Exact second-level execution matching requires actual exchange trade/fill data.
+
+## WCC V2 — 15-minute signals / 1-minute execution
+
+A separate execution-timeframe strategy is provided:
+
+- `WCC_V2_Profit_15M_Signal_1M_Execution.pine`
+
+### Setup
+
+1. Open the Binance perpetual symbol on TradingView.
+2. Set the chart to **1 minute**.
+3. Add the new strategy, **WCC V2 | 15M Signal / 1M Execution**.
+4. Create a **new strategy alert** using **Order fills only**.
+5. Set the alert message to `{{strategy.order.alert_message}}` and use the same Cornix webhook URL.
+6. Test on Binance Futures Demo before using it live.
+
+### Execution design
+
+- The original WCC indicator and state-machine calculations execute inside a 15-minute `request.security()` context.
+- Entry and logical-exit events are accepted only when the 15-minute candle is confirmed, on its final 1-minute chart bar.
+- Market entries are submitted at that boundary and fill on the next 1-minute open, matching the original next-bar-open scheduling.
+- The native trailing exits run on the 1-minute strategy chart. The original 1.3% activation distance, offset interpolation function, optional SL distance, and 2% collateral sizing / 20x notional assumptions are retained. The favourable high/low and dynamic offset are refreshed using each 1-minute candle.
+- Cornix entry and `/close #BASE/QUOTE` order-fill messages remain attached to the strategy orders.
+
+### Important limitations
+
+- The strategy requires a **1-minute chart** and stops with a runtime error on other chart timeframes.
+- It does not require Bar Magnifier or a Premium plan.
+- Historical exits are simulated from 1-minute OHLC bars and TradingView's broker-emulator assumptions. This improves time resolution to the minute but does not reproduce the exact exchange tick or second.
+- Create a new TradingView alert for this fork. The existing 15-minute strategy alert remains associated with the old strategy.
+- This fork has been committed to GitHub and structurally checked, but has not been compiled or backtested in TradingView. Validate its signals and fills on the Binance Futures Demo account first.
