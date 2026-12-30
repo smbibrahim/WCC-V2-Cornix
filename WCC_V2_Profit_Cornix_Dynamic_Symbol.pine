@@ -503,42 +503,6 @@ strategy.close("short", when = Final_XshortCondition0, comment = "⚠️", alert
 // script. Do not use an inferred trailing level as an actual exit/TP price.
 showEntry = input.bool(true, "Actual entry lines", group = "Chart plots")
 showExit = input.bool(true, "Actual exit markers and lines", group = "Chart plots")
-showMinuteExitEstimate = input.bool(true, "Refine exit marker with lower-timeframe data (estimate)", group = "Chart plots")
-showSL = input.bool(true, "Fixed SL line (only if enabled)", group = "Chart plots")
-showActivation = input.bool(false, "Trailing activation reference (not TP)", group = "Chart plots")
-showSignals = input.bool(false, "Original WCC signal markers", group = "Chart plots")
-
-// Request all available intrabars for the current chart bar. Use 1-minute
-// candles on chart timeframes above 1 minute; use the chart timeframe itself
-// on 1-minute and lower charts to avoid requesting a higher timeframe.
-string exitScanTf = timeframe.in_seconds(timeframe.period) > 60 ? "1" : timeframe.period
-int exitScanMs = int(timeframe.in_seconds(exitScanTf) * 1000)
-[exitScanTimes, exitScanHighs, exitScanLows] = request.security_lower_tf(syminfo.tickerid, exitScanTf, [time, high, low])
-
-// Keep a rolling chronological buffer so an exit detected at a later
-// chart-bar calculation can still be matched to the minute it likely occurred.
-var array<int> minuteTimeBuffer = array.new_int()
-var array<float> minuteHighBuffer = array.new_float()
-var array<float> minuteLowBuffer = array.new_float()
-var int minuteWriteIndex = 0
-int minuteBufferCapacity = 50000
-int currentIntrabarCount = array.size(exitScanTimes)
-if currentIntrabarCount > 0
-    for intrabarIndex = 0 to currentIntrabarCount - 1
-        int intrabarTime = array.get(exitScanTimes, intrabarIndex)
-        float intrabarHigh = array.get(exitScanHighs, intrabarIndex)
-        float intrabarLow = array.get(exitScanLows, intrabarIndex)
-        if array.size(minuteTimeBuffer) < minuteBufferCapacity
-            array.push(minuteTimeBuffer, intrabarTime)
-            array.push(minuteHighBuffer, intrabarHigh)
-            array.push(minuteLowBuffer, intrabarLow)
-            minuteWriteIndex := array.size(minuteTimeBuffer) % minuteBufferCapacity
-        else
-            array.set(minuteTimeBuffer, minuteWriteIndex, intrabarTime)
-            array.set(minuteHighBuffer, minuteWriteIndex, intrabarHigh)
-            array.set(minuteLowBuffer, minuteWriteIndex, intrabarLow)
-            minuteWriteIndex := (minuteWriteIndex + 1) % minuteBufferCapacity
-
 bool inLong = strategy.position_size > 0
 bool inShort = strategy.position_size < 0
 float filledEntry = strategy.position_avg_price
@@ -556,54 +520,50 @@ plot(showActivation ? trailShortActivation : na, "Short trail activation referen
 plotshape(showSignals and Final_longCondition, text = "▲", style = shape.labelup, textcolor = color.white, color = #87CEEB, location = location.belowbar, title = "Buy signal (not fill)", size = size.tiny)
 plotshape(showSignals and Final_shortCondition, text = "▼", style = shape.labeldown, textcolor = color.white, color = color.red, location = location.abovebar, title = "Sell signal (not fill)", size = size.tiny)
 
-// Draw the entry from its chart bar, but refine the exit location by
-// matching TradingView's recorded exit price against 1-minute OHLC bars
-// between the trade's recorded entry and exit timestamps. This is a minute-level
-// estimate only; it is not an exchange-confirmed Cornix execution timestamp.
-int previousClosed = nz(strategy.closedtrades[1], 0)
-int latestClosed = strategy.closedtrades
-if latestClosed > previousClosed
-    for tradeNo = previousClosed to latestClosed - 1
-        int entryBar = strategy.closedtrades.entry_bar_index(tradeNo)
-        int entryTime = strategy.closedtrades.entry_time(tradeNo)
-        int exitTime = strategy.closedtrades.exit_time(tradeNo)
-        float ep = strategy.closedtrades.entry_price(tradeNo)
-        float xp = strategy.closedtrades.exit_price(tradeNo)
-        color pnlColor = strategy.closedtrades.profit(tradeNo) > 0 ? color.lime : color.red
+// Manual exchange-fill overlay. Pine cannot receive Binance/Cornix execution
+// events from an external server, so enter the actual exchange timestamp and
+// fill price from execution history. These markers are distinct from the
+// strategy's simulated fills and do not change trading logic.
+showExchangeFills = input.bool(true, "Show actual exchange fill markers", group = "Exchange fill import")
+exchangeExitTime1 = input.time(timestamp("Asia/Kolkata", 2026, 12, 31, 1, 22), "Exit timestamp 1 (Asia/Kolkata)", group = "Exchange fill import")
+exchangeExitPrice1 = input.float(0.011643, "Exit fill price 1", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
+exchangeExitTime2 = input.time(timestamp("GMT+0", 1970, 1, 1, 0, 0), "Exit timestamp 2 (Asia/Kolkata)", group = "Exchange fill import")
+exchangeExitPrice2 = input.float(0.0, "Exit fill price 2", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
+exchangeExitTime3 = input.time(timestamp("GMT+0", 1970, 1, 1, 0, 0), "Exit timestamp 3 (Asia/Kolkata)", group = "Exchange fill import")
+exchangeExitPrice3 = input.float(0.0, "Exit fill price 3", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
+exchangeExitTime4 = input.time(timestamp("GMT+0", 1970, 1, 1, 0, 0), "Exit timestamp 4 (Asia/Kolkata)", group = "Exchange fill import")
+exchangeExitPrice4 = input.float(0.0, "Exit fill price 4", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
+exchangeExitTime5 = input.time(timestamp("GMT+0", 1970, 1, 1, 0, 0), "Exit timestamp 5 (Asia/Kolkata)", group = "Exchange fill import")
+exchangeExitPrice5 = input.float(0.0, "Exit fill price 5", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
 
-        int estimatedExitTime = exitTime
-        bool minuteEstimateFound = false
-        int minuteBufferCount = array.size(minuteTimeBuffer)
-        int oldestMinuteIndex = minuteBufferCount == minuteBufferCapacity ? minuteWriteIndex : 0
-        float exitPriceTolerance = syminfo.mintick
+var label exchangeExitMarker1 = na
+var label exchangeExitMarker2 = na
+var label exchangeExitMarker3 = na
+var label exchangeExitMarker4 = na
+var label exchangeExitMarker5 = na
 
-        if showMinuteExitEstimate and minuteBufferCount > 0
-            // Start with the newest minute and walk backward only as far as
-            // the trade's entry time. If price touched the exit level more than
-            // once, the oldest touch after entry is retained as the estimate.
-            int newestMinuteIndex = minuteBufferCount == minuteBufferCapacity ? (minuteWriteIndex + minuteBufferCapacity - 1) % minuteBufferCapacity : minuteBufferCount - 1
-            for scanOffset = 0 to minuteBufferCount - 1
-                int scanIndex = minuteBufferCount == minuteBufferCapacity ? (newestMinuteIndex - scanOffset + minuteBufferCapacity) % minuteBufferCapacity : newestMinuteIndex - scanOffset
-                int scanTime = array.get(minuteTimeBuffer, scanIndex)
-                if scanTime < entryTime
-                    break
-                if scanTime <= exitTime
-                    float scanHigh = array.get(minuteHighBuffer, scanIndex)
-                    float scanLow = array.get(minuteLowBuffer, scanIndex)
-                    bool exitPriceInsideMinute = scanLow <= xp + exitPriceTolerance and scanHigh >= xp - exitPriceTolerance
-                    if exitPriceInsideMinute
-                        estimatedExitTime := scanTime
-                        minuteEstimateFound := true
+if barstate.islast
+    if not na(exchangeExitMarker1)
+        label.delete(exchangeExitMarker1)
+    if not na(exchangeExitMarker2)
+        label.delete(exchangeExitMarker2)
+    if not na(exchangeExitMarker3)
+        label.delete(exchangeExitMarker3)
+    if not na(exchangeExitMarker4)
+        label.delete(exchangeExitMarker4)
+    if not na(exchangeExitMarker5)
+        label.delete(exchangeExitMarker5)
 
-        if showEntry
-            line.new(entryBar, ep, math.max(entryBar + 1, strategy.closedtrades.exit_bar_index(tradeNo)), ep, xloc = xloc.bar_index, color = color.yellow, style = line.style_dotted, width = 1)
-        if showExit
-            int exitLineDuration = minuteEstimateFound ? exitScanMs : int(timeframe.in_seconds(timeframe.period) * 1000)
-            int exitLineEndTime = estimatedExitTime + exitLineDuration
-            line.new(estimatedExitTime, xp, exitLineEndTime, xp, xloc = xloc.bar_time, color = pnlColor, width = 2)
-            string exitMarkerText = minuteEstimateFound ? "✓≈1m" : "✓"
-            string exitMarkerTooltip = minuteEstimateFound ? "Estimated exit minute: first 1-minute candle after entry whose range contains the recorded strategy exit price." : "Recorded TradingView strategy exit time; no matching lower-timeframe price bar was found."
-            label.new(estimatedExitTime, xp, exitMarkerText, xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_center, color = color.new(pnlColor, 100), textcolor = pnlColor, size = size.small, tooltip = exitMarkerTooltip)
+    if showExchangeFills and exchangeExitPrice1 > 0 and exchangeExitTime1 > timestamp("GMT+0", 1970, 1, 1, 0, 0)
+        exchangeExitMarker1 := label.new(exchangeExitTime1, exchangeExitPrice1, "ACTUAL EXCHANGE EXIT\\n" + str.tostring(exchangeExitPrice1, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
+    if showExchangeFills and exchangeExitPrice2 > 0 and exchangeExitTime2 > timestamp("GMT+0", 1970, 1, 1, 0, 0)
+        exchangeExitMarker2 := label.new(exchangeExitTime2, exchangeExitPrice2, "ACTUAL EXCHANGE EXIT\\n" + str.tostring(exchangeExitPrice2, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
+    if showExchangeFills and exchangeExitPrice3 > 0 and exchangeExitTime3 > timestamp("GMT+0", 1970, 1, 1, 0, 0)
+        exchangeExitMarker3 := label.new(exchangeExitTime3, exchangeExitPrice3, "ACTUAL EXCHANGE EXIT\\n" + str.tostring(exchangeExitPrice3, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
+    if showExchangeFills and exchangeExitPrice4 > 0 and exchangeExitTime4 > timestamp("GMT+0", 1970, 1, 1, 0, 0)
+        exchangeExitMarker4 := label.new(exchangeExitTime4, exchangeExitPrice4, "ACTUAL EXCHANGE EXIT\\n" + str.tostring(exchangeExitPrice4, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
+    if showExchangeFills and exchangeExitPrice5 > 0 and exchangeExitTime5 > timestamp("GMT+0", 1970, 1, 1, 0, 0)
+        exchangeExitMarker5 := label.new(exchangeExitTime5, exchangeExitPrice5, "ACTUAL EXCHANGE EXIT\\n" + str.tostring(exchangeExitPrice5, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
 
 // ─── CORNIX ORDER-FILL ALERTS ────────────────────────────────────────────
 // Create the TradingView alert using: Order fills only
