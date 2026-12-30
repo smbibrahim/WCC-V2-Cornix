@@ -1,9 +1,5 @@
 //@version=5
-strategy(title="WCC V2 | Combined 15M Signal + 1M Exit", shorttitle="WCC V2 MTF", overlay=true,
-     initial_capital=1000, pyramiding=1, calc_on_order_fills=false, calc_on_every_tick=false,
-     process_orders_on_close=false, default_qty_type=strategy.fixed, default_qty_value=1,
-     commission_type=strategy.commission.percent, commission_value=0.04, slippage=0,
-     margin_long=5, margin_short=5, max_lines_count=500, max_boxes_count=500, max_labels_count=500)
+strategy(title="WCC V2 | Combined 15M Signal + 1M Exit", shorttitle="WCC V2 MTF", overlay=true, initial_capital=1000, pyramiding=1, calc_on_order_fills=false, calc_on_every_tick=false, process_orders_on_close=false, default_qty_type=strategy.fixed, default_qty_value=1, commission_type=strategy.commission.percent, commission_value=0.04, slippage=0, margin_long=5, margin_short=5, max_lines_count=500, max_boxes_count=500, max_labels_count=500)
 
 // This strategy MUST run on a 1-minute chart.
 // `barstate.isconfirmed` is not supported inside request.security(). The four
