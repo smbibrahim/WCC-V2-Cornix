@@ -4,7 +4,8 @@ strategy(title = "WCC V2 Profit | Dynamic Pair", shorttitle = "WCC V2", overlay 
    initial_capital = 1000, pyramiding = 1, calc_on_order_fills = false, calc_on_every_tick = false,
    process_orders_on_close = false, default_qty_type = strategy.fixed, default_qty_value = 1,
    commission_type = strategy.commission.percent, commission_value = 0.04, slippage = 0,
-   margin_long = 5, margin_short = 5, max_lines_count = 500, max_labels_count = 500)
+   margin_long = 5, margin_short = 5, max_lines_count = 500, max_labels_count = 500,
+   use_bar_magnifier = true)
 // 20x notional sizing with 2% equity allocated to initial collateral + entry fee.
 // TradingView margin simulation is NOT Binance isolated liquidation or funding.
 // Original WCC signal/state machine and native dynamic trailing logic retained.
@@ -525,39 +526,25 @@ plot(showActivation ? trailShortActivation : na, "Short trail activation referen
 plotshape(showSignals and Final_longCondition, text = "▲", style = shape.labelup, textcolor = color.white, color = #87CEEB, location = location.belowbar, title = "Buy signal (not fill)", size = size.tiny)
 plotshape(showSignals and Final_shortCondition, text = "▼", style = shape.labeldown, textcolor = color.white, color = color.red, location = location.abovebar, title = "Sell signal (not fill)", size = size.tiny)
 
-// Manual exchange-fill overlay. Pine cannot receive Binance/Cornix execution
-// events from an external server, so enter the actual exchange timestamp and
-// fill price from execution history. These markers are distinct from the
-// strategy's simulated fills and do not change trading logic.
-showExchangeFills = input.bool(true, "Show actual exchange fill markers", group = "Exchange fill import")
-exchangeExitTime1 = input.time(timestamp("31 Dec 2026 01:22 +0530"), "Exit timestamp 1 (Asia/Kolkata)", group = "Exchange fill import")
-exchangeExitPrice1 = input.float(0.011643, "Exit fill price 1", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
-exchangeExitTime2 = input.time(timestamp("1 Jan 1970 00:00 +0000"), "Exit timestamp 2 (Asia/Kolkata)", group = "Exchange fill import")
-exchangeExitPrice2 = input.float(0.0, "Exit fill price 2", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
-exchangeExitTime3 = input.time(timestamp("1 Jan 1970 00:00 +0000"), "Exit timestamp 3 (Asia/Kolkata)", group = "Exchange fill import")
-exchangeExitPrice3 = input.float(0.0, "Exit fill price 3", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
-exchangeExitTime4 = input.time(timestamp("1 Jan 1970 00:00 +0000"), "Exit timestamp 4 (Asia/Kolkata)", group = "Exchange fill import")
-exchangeExitPrice4 = input.float(0.0, "Exit fill price 4", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
-exchangeExitTime5 = input.time(timestamp("1 Jan 1970 00:00 +0000"), "Exit timestamp 5 (Asia/Kolkata)", group = "Exchange fill import")
-exchangeExitPrice5 = input.float(0.0, "Exit fill price 5", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
-
-// Create each imported fill label on the chart bar that contains its
-// timestamp. This avoids relying on barstate.islast and anchors the marker
-// directly to the supplied execution time via xloc.bar_time.
-if showExchangeFills and exchangeExitPrice1 > 0 and time <= exchangeExitTime1 and time_close > exchangeExitTime1
-    label.new(exchangeExitTime1, exchangeExitPrice1, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice1, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
-
-if showExchangeFills and exchangeExitPrice2 > 0 and time <= exchangeExitTime2 and time_close > exchangeExitTime2
-    label.new(exchangeExitTime2, exchangeExitPrice2, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice2, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
-
-if showExchangeFills and exchangeExitPrice3 > 0 and time <= exchangeExitTime3 and time_close > exchangeExitTime3
-    label.new(exchangeExitTime3, exchangeExitPrice3, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice3, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
-
-if showExchangeFills and exchangeExitPrice4 > 0 and time <= exchangeExitTime4 and time_close > exchangeExitTime4
-    label.new(exchangeExitTime4, exchangeExitPrice4, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice4, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
-
-if showExchangeFills and exchangeExitPrice5 > 0 and time <= exchangeExitTime5 and time_close > exchangeExitTime5
-    label.new(exchangeExitTime5, exchangeExitPrice5, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice5, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
+// ─── HISTORICAL BROKER-EMULATOR FILL MARKERS ────────────────────────────
+// With Bar Magnifier enabled, the broker emulator uses lower-timeframe
+// intrabars when available. The chart marker is placed on the chart bar in
+// which TradingView records the strategy fill; it is not manually time-shifted.
+int previousClosedTrades = nz(strategy.closedtrades[1], 0)
+int currentClosedTrades = strategy.closedtrades
+if currentClosedTrades > previousClosedTrades
+    for tradeNumber = previousClosedTrades to currentClosedTrades - 1
+        int entryBarIndex = strategy.closedtrades.entry_bar_index(tradeNumber)
+        int exitBarIndex = strategy.closedtrades.exit_bar_index(tradeNumber)
+        float entryFillPrice = strategy.closedtrades.entry_price(tradeNumber)
+        float exitFillPrice = strategy.closedtrades.exit_price(tradeNumber)
+        float closedProfit = strategy.closedtrades.profit(tradeNumber)
+        color exitMarkerColor = closedProfit >= 0 ? color.lime : color.red
+        if showEntry
+            line.new(entryBarIndex, entryFillPrice, math.max(entryBarIndex + 1, exitBarIndex), entryFillPrice, xloc = xloc.bar_index, color = color.yellow, style = line.style_dotted, width = 1)
+        if showExit
+            line.new(exitBarIndex, exitFillPrice, exitBarIndex + 1, exitFillPrice, xloc = xloc.bar_index, color = exitMarkerColor, width = 2)
+            label.new(exitBarIndex, exitFillPrice, "✓", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_center, color = color.new(exitMarkerColor, 100), textcolor = exitMarkerColor, size = size.small)
 
 // ─── CORNIX ORDER-FILL ALERTS ────────────────────────────────────────────
 // Create the TradingView alert using: Order fills only
