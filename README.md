@@ -1,65 +1,58 @@
-# WCC V2 Cornix - Combined Multi-Timeframe Strategy
+# WCC V2 Cornix Integration
 
-## Main strategy
+## Active strategy: original WCC 15-minute
 
-Use one strategy file:
+Use this file for the original WCC logic and Cornix integration:
 
-- `WCC_V2_Profit_15M_Signal_1M_Execution.pine`
-- TradingView strategy title: **WCC V2 | Combined 15M Signal + 1M Exit**
+- `WCC_V2_Profit_Cornix_Dynamic_Symbol.pine`
+- TradingView strategy title: **WCC V2 Profit | Dynamic Pair**
+- Apply it to the symbol's **15-minute chart**.
 
-This is a single strategy, not a separate indicator plus strategy.
+The experimental combined 15m-signal/1m-execution fork is not the active strategy for this setup.
 
-## Timeframe design
+## Where to configure the Cornix alert
 
-- **Signal engine: 15 minutes.** The original WCC state machine, T3, Range Filter, ADX, RSI, MACD, SAR, and confirmed long/short entry conditions are calculated in the 15-minute context.
-- **Execution engine: 1 minute.** The strategy must be applied to a 1-minute chart. Entries are submitted only after the relevant 15-minute candle is confirmed. The native trailing orders, dynamic offset refresh, optional stop loss, exit fills, and strategy trade accounting run on the 1-minute chart.
-- The 15-minute source candle is drawn on the 1-minute chart at its own timestamp. The marker text identifies the 15-minute signal and includes the signal candle's date/time.
-- The combined on-chart dashboard shows 15-minute long/short signal counts and logical exits, alongside 1-minute closed trades, win rate, net P&L, profit factor, and current position.
+The Cornix alert is created in **TradingView**, not in Pine Editor and not in the Render service.
 
-## What the two result sections mean
-
-The **15-minute section** reports the source signal stream and its confirmed events. The **1-minute section** reports the actual strategy execution and performance.
-
-TradingView produces one native Strategy Tester report per strategy, using the strategy's chart timeframe. This combined strategy runs on 1 minute because its exits must be evaluated on 1-minute bars. It therefore has one native 1-minute Strategy Tester report; the 15-minute source signals and counts are shown in the same chart and dashboard, not as a second independent native Strategy Tester report.
-
-## How to apply
-
-1. Open the required Binance USDT perpetual symbol.
-2. Set the chart to **1 minute**.
-3. Add **WCC V2 | Combined 15M Signal + 1M Exit**.
-4. Confirm the chart shows the 15-minute source candle at signal time, the 1-minute execution markers, and the combined results table.
-5. Create a new strategy alert and choose **Order fills only**.
-6. Set the message to:
+1. Open the required Binance USDT perpetual chart and set it to **15 minutes**.
+2. Add **WCC V2 Profit | Dynamic Pair** to the chart.
+3. Click **Create Alert**.
+4. Under **Condition**, choose **WCC V2 Profit | Dynamic Pair**.
+5. Choose **Order fills only**.
+6. In the **Message** field, paste exactly:
 
 ```text
 {{strategy.order.alert_message}}
 ```
 
-7. Use the Cornix webhook URL and test on Binance Futures Demo before any live use.
+7. Open **Notifications** and enable **Webhook URL**.
+8. Paste the webhook URL supplied by your configured Cornix bot.
+9. Create the alert.
 
-Create a new alert for this combined strategy. An existing alert attached to the previous 15-minute strategy does not automatically switch to this one.
+Use the Cornix webhook URL for trade execution. Do not use the Render Telegram relay URL for this Cornix strategy alert. The Render relay is a separate Telegram-forwarding service.
 
-## Execution settings retained
+## Messages sent by this strategy
 
-- 15-minute WCC signal conditions.
-- 1-minute trailing exit execution.
-- Original 1.3% activation-distance input.
-- Original dynamic offset interpolation inputs and formula.
-- Optional fixed stop-loss input and distance.
-- 2% equity collateral budget, 20x notional sizing assumption, 0.04% entry-fee allowance, and 0.001 quantity-step default.
-- Dynamic Cornix pair formatting and `/close #BASE/QUOTE` order-fill message.
+- Long entry fill: formatted Cornix LONG message, including the dynamic `#BASE/QUOTE` pair.
+- Short entry fill: formatted Cornix SHORT message, including the dynamic `#BASE/QUOTE` pair.
+- Native trailing-stop exit, optional SL exit, or WCC logical close: `/close #BASE/QUOTE`.
 
-The strategy's one-minute exit logic is a lower-timeframe execution fork. It should be backtested against the original source and validated on Demo; it has not been compiled or tested in TradingView from this environment.
+The pair is built from TradingView's symbol metadata; it is not hardcoded to one coin.
 
-## History limitation
+## Important
 
-Because the strategy runs on a 1-minute chart, its native Strategy Tester history is limited by the amount of 1-minute chart data TradingView loads for the symbol and plan. The 15-minute signal engine does not make the 1-minute execution report cover a longer date range.
+- Select **Order fills only** so TradingView sends the `alert_message` attached to each strategy order.
+- Recreate the alert after changing or replacing the strategy. Existing TradingView alerts keep a snapshot of the script and settings from when they were created.
+- Use Binance Futures Demo for testing before live use.
+- The strategy message's Entry/Target/Stoploss references are not guaranteed to equal the exchange's actual fill prices. Confirm the Cornix bot's TP/SL parsing and settings before live use.
+- Leverage in the entry message is 20x; ensure the Binance/Cornix bot uses the intended leverage.
+- Quantity-step default is 0.001; verify the contract's lot-size precision for every pair.
+- This original strategy does not require Bar Magnifier or a Premium TradingView plan.
 
-## Other source files
+## Experimental fork
 
-- `WCC_V2_Profit_Cornix_Dynamic_Symbol.pine` is the earlier single-timeframe WCC/Cornix strategy and is retained for reference/comparison.
-- Do not add the earlier script and the combined script as simultaneous trading strategies for the same symbol unless you intentionally want duplicate orders/alerts.
+`WCC_V2_Profit_15M_Signal_1M_Execution.pine` is an experimental separate strategy. Do not add it alongside the original strategy for the same symbol while using the original Cornix alert.
 
 ## Secrets
 
-Do not commit Telegram bot tokens, chat IDs, Binance API keys, or webhook secrets. Store credentials as environment variables in the deployment platform.
+Do not commit Telegram bot tokens, chat IDs, Binance API keys, or webhook secrets to this repository.
