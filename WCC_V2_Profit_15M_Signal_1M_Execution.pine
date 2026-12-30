@@ -3,7 +3,7 @@ strategy(title="WCC V2 | 15M Signal / 1M Execution", shorttitle="WCC V2 15m/1m",
      initial_capital=1000, pyramiding=1, calc_on_order_fills=false, calc_on_every_tick=false,
      process_orders_on_close=false, default_qty_type=strategy.fixed, default_qty_value=1,
      commission_type=strategy.commission.percent, commission_value=0.04, slippage=0,
-     margin_long=5, margin_short=5, max_lines_count=500, max_labels_count=500)
+     margin_long=5, margin_short=5, max_lines_count=500, max_boxes_count=500, max_labels_count=500)
 
 // This strategy MUST run on a 1-minute chart.
 // `barstate.isconfirmed` is not supported inside request.security(). The four
@@ -42,7 +42,8 @@ qtyStep = input.float(0.001, "Quantity step", minval=0.000001, step=0.001, group
 showEntry = input.bool(true, "Actual entry lines", group="Chart plots")
 showExit = input.bool(true, "Actual exit markers and lines", group="Chart plots")
 showSL = input.bool(true, "Fixed SL line (only if enabled)", group="Chart plots")
-showSignals = input.bool(true, "15-minute WCC signal markers", group="Chart plots")
+showSignals = input.bool(true, "Show original 15-minute signal candles", group="Combined view")
+showMtfDashboard = input.bool(true, "Show 15m / 1m results dashboard", group="Combined view")
 
 
 T3(_src,_T3_len,_a1)=>
@@ -446,7 +447,7 @@ f_wcc_signal_engine() =>
     bool testPeriod = time >= start_date and time <= end_date
     bool longEntryEvent = testPeriod and BT_Final_longCondition
     bool shortEntryEvent = testPeriod and BT_Final_shortCondition
-    [longEntryEvent, shortEntryEvent, Final_XlongCondition0, Final_XshortCondition0, last_open_longCondition, last_open_shortCondition, time, close]
+    [longEntryEvent, shortEntryEvent, Final_XlongCondition0, Final_XshortCondition0, last_open_longCondition, last_open_shortCondition, time, open, high, low, close]
 
 // ─── CHART TIMEFRAME VALIDATION ────────────────────────────────────────
 if timeframe.in_seconds(timeframe.period) != 60
@@ -457,7 +458,7 @@ if timeframe.in_seconds(timeframe.period) != 60
 // bar of that 15-minute candle. We submit market orders at that minute close;
 // with process_orders_on_close=false, they fill on the next 1-minute open,
 // matching the original 15-minute next-bar-open entry timing.
-[wccLong15, wccShort15, wccExitLong15, wccExitShort15, wccLongEntryRef15, wccShortEntryRef15, wccSignalBarTime15, wccSignalClose15] =
+[wccLong15, wccShort15, wccExitLong15, wccExitShort15, wccLongEntryRef15, wccShortEntryRef15, wccSignalBarTime15, wccSignalOpen15, wccSignalHigh15, wccSignalLow15, wccSignalClose15] =
     request.security(syminfo.tickerid, WCC_SIGNAL_TF, f_wcc_signal_engine(), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
 
 bool isSignalTimeframeClose = barstate.isconfirmed and time_close == time_close(WCC_SIGNAL_TF)
@@ -465,6 +466,27 @@ var int lastProcessedSignalBarTime = na
 bool isNewConfirmedSignalBar = isSignalTimeframeClose and (na(lastProcessedSignalBarTime) or wccSignalBarTime15 != lastProcessedSignalBarTime)
 if isNewConfirmedSignalBar
     lastProcessedSignalBarTime := wccSignalBarTime15
+
+var int confirmedLongSignals15 = 0
+var int confirmedShortSignals15 = 0
+var int confirmedLongLogicalExits15 = 0
+var int confirmedShortLogicalExits15 = 0
+var string lastWccSignalDirection15 = "None"
+var int lastWccSignalTime15 = na
+
+if isNewConfirmedSignalBar
+    if wccLong15
+        confirmedLongSignals15 += 1
+        lastWccSignalDirection15 := "LONG"
+        lastWccSignalTime15 := wccSignalBarTime15
+    if wccShort15
+        confirmedShortSignals15 += 1
+        lastWccSignalDirection15 := "SHORT"
+        lastWccSignalTime15 := wccSignalBarTime15
+    if wccExitLong15
+        confirmedLongLogicalExits15 += 1
+    if wccExitShort15
+        confirmedShortLogicalExits15 += 1
 
 // ─── ORIGINAL 20x / 2% COLLATERAL-BUDGET SIZING ────────────────────────
 float leverage = 20.0
