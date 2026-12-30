@@ -578,17 +578,22 @@ if latestClosed > previousClosed
         float exitPriceTolerance = syminfo.mintick
 
         if showMinuteExitEstimate and minuteBufferCount > 0
+            // Start with the newest minute and walk backward only as far as
+            // the trade's entry time. If price touched the exit level more than
+            // once, the oldest touch after entry is retained as the estimate.
+            int newestMinuteIndex = minuteBufferCount == minuteBufferCapacity ? (minuteWriteIndex + minuteBufferCapacity - 1) % minuteBufferCapacity : minuteBufferCount - 1
             for scanOffset = 0 to minuteBufferCount - 1
-                int scanIndex = minuteBufferCount == minuteBufferCapacity ? (oldestMinuteIndex + scanOffset) % minuteBufferCapacity : scanOffset
+                int scanIndex = minuteBufferCount == minuteBufferCapacity ? (newestMinuteIndex - scanOffset + minuteBufferCapacity) % minuteBufferCapacity : newestMinuteIndex - scanOffset
                 int scanTime = array.get(minuteTimeBuffer, scanIndex)
-                if scanTime >= entryTime and scanTime <= exitTime
+                if scanTime < entryTime
+                    break
+                if scanTime <= exitTime
                     float scanHigh = array.get(minuteHighBuffer, scanIndex)
                     float scanLow = array.get(minuteLowBuffer, scanIndex)
                     bool exitPriceInsideMinute = scanLow <= xp + exitPriceTolerance and scanHigh >= xp - exitPriceTolerance
                     if exitPriceInsideMinute
                         estimatedExitTime := scanTime
                         minuteEstimateFound := true
-                        break
 
         if showEntry
             line.new(entryBar, ep, math.max(entryBar + 1, strategy.closedtrades.exit_bar_index(tradeNo)), ep, xloc = xloc.bar_index, color = color.yellow, style = line.style_dotted, width = 1)
