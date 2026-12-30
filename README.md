@@ -44,16 +44,13 @@ The strategy sends:
 ## Secrets
 
 Do not commit Telegram bot tokens, chat IDs, Binance API keys, or webhook secrets. Store credentials as environment variables in the deployment platform.
+## Exact exchange-fill markers in TradingView
 
-## 1-minute exit-marker refinement
+Pine Script cannot receive Binance/Cornix execution events from an external server. To place the true exchange fill on the native TradingView chart, enter the exchange execution timestamp and fill price in the strategy's **Exchange fill import** settings.
 
-The Pine chart layer can optionally refine a strategy exit marker using lower-timeframe candles:
-
-- On chart timeframes above 1 minute, it requests 1-minute intrabars with `request.security_lower_tf()`.
-- It stores a rolling buffer of up to 50,000 lower-timeframe bars so an exit marked at a later chart-bar calculation can still be matched to earlier minutes.
-- For each closed trade, it searches between the recorded entry and exit times for the first minute whose high/low range contains TradingView's recorded strategy exit price.
-- A matching marker is labelled `✓≈1m`. The marker is an **estimate**, based on minute OHLC ranges, not an exact tick timestamp and not a Cornix/exchange-confirmed fill time.
-- If no matching minute is found, the marker falls back to TradingView's recorded exit time.
-- The option is enabled by default under **Chart plots → Refine exit marker with lower-timeframe data (estimate)**.
-
-This is visual-only. It does not change WCC entries, exits, dynamic trailing, stop-loss rules, position sizing, or Cornix alerts.
+- Five manual exit slots are provided.
+- Slot 1 is prefilled from the supplied BLESS/USDT screenshot: 31 December 2026, 01:22 Asia/Kolkata, price 0.011643.
+- Enter subsequent exchange exit timestamps and prices in the remaining slots.
+- The marker is drawn using `xloc.bar_time` at the supplied timestamp and the supplied fill price.
+- These markers are actual exchange data only to the extent that the timestamp and price are copied from Binance/Cornix execution history. They are not generated from Pine's simulated strategy fills.
+- Manual fill markers are visual only. WCC entry/exit conditions, dynamic trailing, stop loss, sizing, and Cornix alert messages remain unchanged.
