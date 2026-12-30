@@ -45,19 +45,6 @@ The strategy sends:
 
 Do not commit Telegram bot tokens, chat IDs, Binance API keys, or webhook secrets. Store credentials as environment variables in the deployment platform.
 
-## Historical intrabar exit simulation
-
-The strategy now enables TradingView's native Bar Magnifier by default:
-
-- The original WCC entry conditions, native trailing-stop order, dynamic offset formulas, optional stop-loss and Cornix order-fill alerts remain in the strategy.
-- Bar Magnifier gives TradingView's historical broker emulator access to lower-timeframe OHLC data when simulating fills, instead of relying only on assumed price movement within each 15-minute candle.
-- On a 15-minute chart, TradingView currently selects **2-minute** intrabars for Bar Magnifier. It does not use 1-minute bars for this chart interval.
-- TradingView documents Bar Magnifier availability for Premium and Ultimate accounts. If the account does not have access, setting the declaration parameter does not enable the feature.
-- TradingView limits the lower-timeframe history available to Bar Magnifier to 200,000 intrabars, so older trades may still use the default broker-emulator assumptions.
-- The chart marker is now drawn from the broker emulator's recorded closed-trade bar. There are no manual exchange-time inputs or fabricated exchange markers.
-
-Bar Magnifier improves historical fill simulation; it does not guarantee the same tick-level fill price/time as a live exchange or Cornix. Exact second-level execution matching requires actual exchange trade/fill data.
-
 ## WCC V2 — 15-minute signals / 1-minute execution
 
 A separate execution-timeframe strategy is provided:
@@ -88,3 +75,32 @@ A separate execution-timeframe strategy is provided:
 - Historical exits are simulated from 1-minute OHLC bars and TradingView's broker-emulator assumptions. This improves time resolution to the minute but does not reproduce the exact exchange tick or second.
 - Create a new TradingView alert for this fork. The existing 15-minute strategy alert remains associated with the old strategy.
 - This fork has been committed to GitHub and structurally checked, but has not been compiled or backtested in TradingView. Validate its signals and fills on the Binance Futures Demo account first.
+
+
+## 15-minute signal confirmation chart
+
+A separate visual-only companion indicator is available:
+
+- `WCC_V2_15M_Signal_Confirmation.pine`
+
+Use it on a **15-minute chart** to see the same WCC long/short entry events and logical exit events that the execution strategy calculates in its 15-minute signal function.
+
+The indicator:
+- Uses the same WCC inputs and the same copied `f_wcc_signal_engine()` function as the 15M/1M execution strategy.
+- Restores the original `barstate.isconfirmed` conditions because this indicator runs directly on the 15-minute chart, not inside `request.security()`.
+- Plots LONG 15m / SHORT 15m entries and optional logical exit markers.
+- Does not place orders and does not send Cornix alerts.
+
+### How to verify an entry
+
+1. Open a 15-minute chart and add `WCC V2 | 15M Signal Confirmation`.
+2. Open the same symbol on a separate 1-minute chart and add `WCC V2 | 15M Signal / 1M Execution`.
+3. Match the timestamp of the 15-minute signal candle to the `LONG 15m` or `SHORT 15m` marker on the 1-minute execution chart. The 1-minute strategy accepts the confirmed 15-minute signal on the final 1-minute bar of that 15-minute period, then submits its market order for the next 1-minute open.
+
+## 1-minute Strategy Tester history
+
+TradingView limits the amount of intraday chart history loaded according to the plan. Its current published historical-bar limits are 5,000 for Basic, 10,000 for Essential/Plus, 20,000 for Premium and 40,000 for Ultimate. On a 24/7 market, 10,000 one-minute bars represent approximately 6.9 days; 20,000 represent approximately 13.9 days. Actual availability can be shorter for a symbol with less stored history.
+
+Deep Backtesting is available on Premium and higher plans, up to 2 million bars and 1 million trades. Its results appear in the Strategy Report tab only; they do not produce matching chart markers. It is not available on plans below Premium.
+
+The 15-minute companion indicator solves signal-timeframe visibility. It does not extend the 1-minute strategy's backtest history.
