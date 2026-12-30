@@ -492,8 +492,10 @@ if submitShort
 
 strategy.exit("✅", "long", trail_points = longTrailTicks, trail_offset = longOffsetTicks, loss = longLossTicks, alert_message = cornixCloseCommand)
 strategy.exit("✅", "short", trail_points = shortTrailTicks, trail_offset = shortOffsetTicks, loss = shortLossTicks, alert_message = cornixCloseCommand)
-strategy.close("long", when = Final_XlongCondition0, comment = "⚠️", alert_message = cornixCloseCommand)
-strategy.close("short", when = Final_XshortCondition0, comment = "⚠️", alert_message = cornixCloseCommand)
+if Final_XlongCondition0
+    strategy.close("long", comment = "⚠️", alert_message = cornixCloseCommand)
+if Final_XshortCondition0
+    strategy.close("short", comment = "⚠️", alert_message = cornixCloseCommand)
 
 // ─── ACCURATE CHART PLOTS ───────────────────────────────────────────────
 // Yellow: actual filled average entry, visible only while in a trade.
@@ -503,6 +505,9 @@ strategy.close("short", when = Final_XshortCondition0, comment = "⚠️", alert
 // script. Do not use an inferred trailing level as an actual exit/TP price.
 showEntry = input.bool(true, "Actual entry lines", group = "Chart plots")
 showExit = input.bool(true, "Actual exit markers and lines", group = "Chart plots")
+showSL = input.bool(true, "Fixed SL line (only if enabled)", group = "Chart plots")
+showActivation = input.bool(false, "Trailing activation reference (not TP)", group = "Chart plots")
+showSignals = input.bool(false, "Original WCC signal markers", group = "Chart plots")
 bool inLong = strategy.position_size > 0
 bool inShort = strategy.position_size < 0
 float filledEntry = strategy.position_avg_price
@@ -525,15 +530,15 @@ plotshape(showSignals and Final_shortCondition, text = "▼", style = shape.labe
 // fill price from execution history. These markers are distinct from the
 // strategy's simulated fills and do not change trading logic.
 showExchangeFills = input.bool(true, "Show actual exchange fill markers", group = "Exchange fill import")
-exchangeExitTime1 = input.time(timestamp("Asia/Kolkata", 2026, 12, 31, 1, 22), "Exit timestamp 1 (Asia/Kolkata)", group = "Exchange fill import")
+exchangeExitTime1 = input.time(timestamp("31 Dec 2026 01:22 +0530"), "Exit timestamp 1 (Asia/Kolkata)", group = "Exchange fill import")
 exchangeExitPrice1 = input.float(0.011643, "Exit fill price 1", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
-exchangeExitTime2 = input.time(timestamp("GMT+0", 1970, 1, 1, 0, 0), "Exit timestamp 2 (Asia/Kolkata)", group = "Exchange fill import")
+exchangeExitTime2 = input.time(timestamp("1 Jan 1970 00:00 +0000"), "Exit timestamp 2 (Asia/Kolkata)", group = "Exchange fill import")
 exchangeExitPrice2 = input.float(0.0, "Exit fill price 2", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
-exchangeExitTime3 = input.time(timestamp("GMT+0", 1970, 1, 1, 0, 0), "Exit timestamp 3 (Asia/Kolkata)", group = "Exchange fill import")
+exchangeExitTime3 = input.time(timestamp("1 Jan 1970 00:00 +0000"), "Exit timestamp 3 (Asia/Kolkata)", group = "Exchange fill import")
 exchangeExitPrice3 = input.float(0.0, "Exit fill price 3", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
-exchangeExitTime4 = input.time(timestamp("GMT+0", 1970, 1, 1, 0, 0), "Exit timestamp 4 (Asia/Kolkata)", group = "Exchange fill import")
+exchangeExitTime4 = input.time(timestamp("1 Jan 1970 00:00 +0000"), "Exit timestamp 4 (Asia/Kolkata)", group = "Exchange fill import")
 exchangeExitPrice4 = input.float(0.0, "Exit fill price 4", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
-exchangeExitTime5 = input.time(timestamp("GMT+0", 1970, 1, 1, 0, 0), "Exit timestamp 5 (Asia/Kolkata)", group = "Exchange fill import")
+exchangeExitTime5 = input.time(timestamp("1 Jan 1970 00:00 +0000"), "Exit timestamp 5 (Asia/Kolkata)", group = "Exchange fill import")
 exchangeExitPrice5 = input.float(0.0, "Exit fill price 5", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
 
 var label exchangeExitMarker1 = na
@@ -554,15 +559,15 @@ if barstate.islast
     if not na(exchangeExitMarker5)
         label.delete(exchangeExitMarker5)
 
-    if showExchangeFills and exchangeExitPrice1 > 0 and exchangeExitTime1 > timestamp("GMT+0", 1970, 1, 1, 0, 0)
+    if showExchangeFills and exchangeExitPrice1 > 0 and exchangeExitTime1 > timestamp("1 Jan 1970 00:00 +0000")
         exchangeExitMarker1 := label.new(exchangeExitTime1, exchangeExitPrice1, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice1, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
-    if showExchangeFills and exchangeExitPrice2 > 0 and exchangeExitTime2 > timestamp("GMT+0", 1970, 1, 1, 0, 0)
+    if showExchangeFills and exchangeExitPrice2 > 0 and exchangeExitTime2 > timestamp("1 Jan 1970 00:00 +0000")
         exchangeExitMarker2 := label.new(exchangeExitTime2, exchangeExitPrice2, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice2, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
-    if showExchangeFills and exchangeExitPrice3 > 0 and exchangeExitTime3 > timestamp("GMT+0", 1970, 1, 1, 0, 0)
+    if showExchangeFills and exchangeExitPrice3 > 0 and exchangeExitTime3 > timestamp("1 Jan 1970 00:00 +0000")
         exchangeExitMarker3 := label.new(exchangeExitTime3, exchangeExitPrice3, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice3, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
-    if showExchangeFills and exchangeExitPrice4 > 0 and exchangeExitTime4 > timestamp("GMT+0", 1970, 1, 1, 0, 0)
+    if showExchangeFills and exchangeExitPrice4 > 0 and exchangeExitTime4 > timestamp("1 Jan 1970 00:00 +0000")
         exchangeExitMarker4 := label.new(exchangeExitTime4, exchangeExitPrice4, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice4, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
-    if showExchangeFills and exchangeExitPrice5 > 0 and exchangeExitTime5 > timestamp("GMT+0", 1970, 1, 1, 0, 0)
+    if showExchangeFills and exchangeExitPrice5 > 0 and exchangeExitTime5 > timestamp("1 Jan 1970 00:00 +0000")
         exchangeExitMarker5 := label.new(exchangeExitTime5, exchangeExitPrice5, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice5, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
 
 // ─── CORNIX ORDER-FILL ALERTS ────────────────────────────────────────────
