@@ -44,13 +44,16 @@ The strategy sends:
 ## Secrets
 
 Do not commit Telegram bot tokens, chat IDs, Binance API keys, or webhook secrets. Store credentials as environment variables in the deployment platform.
-## Exact exchange-fill markers in TradingView
 
-Pine Script cannot receive Binance/Cornix execution events from an external server. To place the true exchange fill on the native TradingView chart, enter the exchange execution timestamp and fill price in the strategy's **Exchange fill import** settings.
+## Historical intrabar exit simulation
 
-- Five manual exit slots are provided.
-- Slot 1 is prefilled from the supplied BLESS/USDT screenshot: 31 December 2026, 01:22 Asia/Kolkata, price 0.011643.
-- Enter subsequent exchange exit timestamps and prices in the remaining slots.
-- The marker is drawn using `xloc.bar_time` at the supplied timestamp and the supplied fill price.
-- These markers are actual exchange data only to the extent that the timestamp and price are copied from Binance/Cornix execution history. They are not generated from Pine's simulated strategy fills.
-- Manual fill markers are visual only. WCC entry/exit conditions, dynamic trailing, stop loss, sizing, and Cornix alert messages remain unchanged.
+The strategy now enables TradingView's native Bar Magnifier by default:
+
+- The original WCC entry conditions, native trailing-stop order, dynamic offset formulas, optional stop-loss and Cornix order-fill alerts remain in the strategy.
+- Bar Magnifier gives TradingView's historical broker emulator access to lower-timeframe OHLC data when simulating fills, instead of relying only on assumed price movement within each 15-minute candle.
+- On a 15-minute chart, TradingView currently selects **2-minute** intrabars for Bar Magnifier. It does not use 1-minute bars for this chart interval.
+- TradingView documents Bar Magnifier availability for Premium and Ultimate accounts. If the account does not have access, setting the declaration parameter does not enable the feature.
+- TradingView limits the lower-timeframe history available to Bar Magnifier to 200,000 intrabars, so older trades may still use the default broker-emulator assumptions.
+- The chart marker is now drawn from the broker emulator's recorded closed-trade bar. There are no manual exchange-time inputs or fabricated exchange markers.
+
+Bar Magnifier improves historical fill simulation; it does not guarantee the same tick-level fill price/time as a live exchange or Cornix. Exact second-level execution matching requires actual exchange trade/fill data.
