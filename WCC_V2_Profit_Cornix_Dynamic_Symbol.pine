@@ -541,34 +541,23 @@ exchangeExitPrice4 = input.float(0.0, "Exit fill price 4", minval = 0.0, step = 
 exchangeExitTime5 = input.time(timestamp("1 Jan 1970 00:00 +0000"), "Exit timestamp 5 (Asia/Kolkata)", group = "Exchange fill import")
 exchangeExitPrice5 = input.float(0.0, "Exit fill price 5", minval = 0.0, step = 0.00000001, group = "Exchange fill import")
 
-var label exchangeExitMarker1 = na
-var label exchangeExitMarker2 = na
-var label exchangeExitMarker3 = na
-var label exchangeExitMarker4 = na
-var label exchangeExitMarker5 = na
+// Create each imported fill label on the chart bar that contains its
+// timestamp. This avoids relying on barstate.islast and anchors the marker
+// directly to the supplied execution time via xloc.bar_time.
+if showExchangeFills and exchangeExitPrice1 > 0 and time <= exchangeExitTime1 and time_close > exchangeExitTime1
+    label.new(exchangeExitTime1, exchangeExitPrice1, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice1, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
 
-if barstate.islast
-    if not na(exchangeExitMarker1)
-        label.delete(exchangeExitMarker1)
-    if not na(exchangeExitMarker2)
-        label.delete(exchangeExitMarker2)
-    if not na(exchangeExitMarker3)
-        label.delete(exchangeExitMarker3)
-    if not na(exchangeExitMarker4)
-        label.delete(exchangeExitMarker4)
-    if not na(exchangeExitMarker5)
-        label.delete(exchangeExitMarker5)
+if showExchangeFills and exchangeExitPrice2 > 0 and time <= exchangeExitTime2 and time_close > exchangeExitTime2
+    label.new(exchangeExitTime2, exchangeExitPrice2, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice2, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
 
-    if showExchangeFills and exchangeExitPrice1 > 0 and exchangeExitTime1 > timestamp("1 Jan 1970 00:00 +0000")
-        exchangeExitMarker1 := label.new(exchangeExitTime1, exchangeExitPrice1, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice1, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
-    if showExchangeFills and exchangeExitPrice2 > 0 and exchangeExitTime2 > timestamp("1 Jan 1970 00:00 +0000")
-        exchangeExitMarker2 := label.new(exchangeExitTime2, exchangeExitPrice2, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice2, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
-    if showExchangeFills and exchangeExitPrice3 > 0 and exchangeExitTime3 > timestamp("1 Jan 1970 00:00 +0000")
-        exchangeExitMarker3 := label.new(exchangeExitTime3, exchangeExitPrice3, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice3, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
-    if showExchangeFills and exchangeExitPrice4 > 0 and exchangeExitTime4 > timestamp("1 Jan 1970 00:00 +0000")
-        exchangeExitMarker4 := label.new(exchangeExitTime4, exchangeExitPrice4, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice4, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
-    if showExchangeFills and exchangeExitPrice5 > 0 and exchangeExitTime5 > timestamp("1 Jan 1970 00:00 +0000")
-        exchangeExitMarker5 := label.new(exchangeExitTime5, exchangeExitPrice5, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice5, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
+if showExchangeFills and exchangeExitPrice3 > 0 and time <= exchangeExitTime3 and time_close > exchangeExitTime3
+    label.new(exchangeExitTime3, exchangeExitPrice3, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice3, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
+
+if showExchangeFills and exchangeExitPrice4 > 0 and time <= exchangeExitTime4 and time_close > exchangeExitTime4
+    label.new(exchangeExitTime4, exchangeExitPrice4, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice4, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
+
+if showExchangeFills and exchangeExitPrice5 > 0 and time <= exchangeExitTime5 and time_close > exchangeExitTime5
+    label.new(exchangeExitTime5, exchangeExitPrice5, "ACTUAL EXCHANGE EXIT\n" + str.tostring(exchangeExitPrice5, format.mintick), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_left, color = color.rgb(0, 105, 75), textcolor = color.white, size = size.small)
 
 // ─── CORNIX ORDER-FILL ALERTS ────────────────────────────────────────────
 // Create the TradingView alert using: Order fills only
