@@ -1,5 +1,5 @@
 //@version=5
-strategy(title="WCC V2 | 15M Signal / 1M Execution", shorttitle="WCC V2 15m/1m", overlay=true,
+strategy(title="WCC V2 | Combined 15M Signal + 1M Exit", shorttitle="WCC V2 MTF", overlay=true,
      initial_capital=1000, pyramiding=1, calc_on_order_fills=false, calc_on_every_tick=false,
      process_orders_on_close=false, default_qty_type=strategy.fixed, default_qty_value=1,
      commission_type=strategy.commission.percent, commission_value=0.04, slippage=0,
@@ -571,7 +571,7 @@ if showSignals and isNewConfirmedSignalBar and (wccLong15 or wccShort15)
     color signalCandleColor = wccLong15 ? color.aqua : color.red
     line.new(signalCandleMidTime, wccSignalHigh15, signalCandleMidTime, wccSignalLow15, xloc=xloc.bar_time, color=signalCandleColor, width=2)
     box.new(left=signalCandleMidTime - signalBodyHalfWidthMs, top=signalBodyTop, right=signalCandleMidTime + signalBodyHalfWidthMs, bottom=signalBodyBottom, xloc=xloc.bar_time, border_color=signalCandleColor, bgcolor=color.new(signalCandleColor, 72))
-    label.new(signalCandleMidTime, wccLong15 ? wccSignalLow15 : wccSignalHigh15, (wccLong15 ? "WCC LONG - 15m" : "WCC SHORT - 15m") + "\\n" + str.format_time(wccSignalBarTime15, "yyyy-MM-dd HH:mm", syminfo.timezone), xloc=xloc.bar_time, yloc=yloc.price, style=wccLong15 ? label.style_label_up : label.style_label_down, color=color.new(signalCandleColor, 10), textcolor=color.white, size=size.small)
+    label.new(signalCandleMidTime, wccLong15 ? wccSignalLow15 : wccSignalHigh15, (wccLong15 ? "WCC LONG - 15m" : "WCC SHORT - 15m") + "\n" + str.format_time(wccSignalBarTime15, "yyyy-MM-dd HH:mm", syminfo.timezone), xloc=xloc.bar_time, yloc=yloc.price, style=wccLong15 ? label.style_label_up : label.style_label_down, color=color.new(signalCandleColor, 10), textcolor=color.white, size=size.small)
 
 int priorClosedTrades = nz(strategy.closedtrades[1], 0)
 int totalClosedTrades = strategy.closedtrades
