@@ -451,7 +451,7 @@ f_wcc_signal_engine() =>
 
 // ─── CHART TIMEFRAME VALIDATION ────────────────────────────────────────
 if timeframe.in_seconds(timeframe.period) != 60
-    runtime.error("WCC V2 15M Signal / 1M Execution must run on a 1-minute chart.")
+    runtime.error("WCC V2 Combined 15M Signal + 1M Exit must run on a 1-minute chart.")
 
 // request.security() evaluates the complete state machine in 15-minute context.
 // lookahead_off exposes the confirmed 15-minute result on the last 1-minute
