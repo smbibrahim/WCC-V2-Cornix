@@ -44,3 +44,16 @@ The strategy sends:
 ## Secrets
 
 Do not commit Telegram bot tokens, chat IDs, Binance API keys, or webhook secrets. Store credentials as environment variables in the deployment platform.
+
+## 1-minute exit-marker refinement
+
+The Pine chart layer can optionally refine a strategy exit marker using lower-timeframe candles:
+
+- On chart timeframes above 1 minute, it requests 1-minute intrabars with `request.security_lower_tf()`.
+- It stores a rolling buffer of up to 50,000 lower-timeframe bars so an exit marked at a later chart-bar calculation can still be matched to earlier minutes.
+- For each closed trade, it searches between the recorded entry and exit times for the first minute whose high/low range contains TradingView's recorded strategy exit price.
+- A matching marker is labelled `✓≈1m`. The marker is an **estimate**, based on minute OHLC ranges, not an exact tick timestamp and not a Cornix/exchange-confirmed fill time.
+- If no matching minute is found, the marker falls back to TradingView's recorded exit time.
+- The option is enabled by default under **Chart plots → Refine exit marker with lower-timeframe data (estimate)**.
+
+This is visual-only. It does not change WCC entries, exits, dynamic trailing, stop-loss rules, position sizing, or Cornix alerts.
