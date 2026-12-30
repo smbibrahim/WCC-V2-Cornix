@@ -558,8 +558,20 @@ bool inShort1m = strategy.position_size < 0
 float averageEntry1m = strategy.position_avg_price
 plot(showEntry and inLong1m ? averageEntry1m : na, "Actual long entry", color=color.yellow, style=plot.style_linebr, linewidth=1)
 plot(showEntry and inShort1m ? averageEntry1m : na, "Actual short entry", color=color.yellow, style=plot.style_linebr, linewidth=1)
-plotshape(showSignals and isNewConfirmedSignalBar and wccLong15, title="15m WCC long signal", text="LONG 15m", style=shape.labelup, location=location.belowbar, color=color.blue, textcolor=color.white, size=size.tiny)
-plotshape(showSignals and isNewConfirmedSignalBar and wccShort15, title="15m WCC short signal", text="SHORT 15m", style=shape.labeldown, location=location.abovebar, color=color.red, textcolor=color.white, size=size.tiny)
+// Draw the real 15-minute source candle at its own time coordinate.
+// This lets the 15m signal bar and 1m execution fills appear together.
+if showSignals and isNewConfirmedSignalBar and (wccLong15 or wccShort15)
+    int signalCandleMidTime = wccSignalBarTime15 + 7 * 60 * 1000 + 30 * 1000
+    int signalBodyHalfWidthMs = 30 * 1000
+    float signalBodyTop = math.max(wccSignalOpen15, wccSignalClose15)
+    float signalBodyBottom = math.min(wccSignalOpen15, wccSignalClose15)
+    if signalBodyTop == signalBodyBottom
+        signalBodyTop += syminfo.mintick * 0.5
+        signalBodyBottom -= syminfo.mintick * 0.5
+    color signalCandleColor = wccLong15 ? color.aqua : color.red
+    line.new(signalCandleMidTime, wccSignalHigh15, signalCandleMidTime, wccSignalLow15, xloc=xloc.bar_time, color=signalCandleColor, width=2)
+    box.new(left=signalCandleMidTime - signalBodyHalfWidthMs, top=signalBodyTop, right=signalCandleMidTime + signalBodyHalfWidthMs, bottom=signalBodyBottom, xloc=xloc.bar_time, border_color=signalCandleColor, bgcolor=color.new(signalCandleColor, 72))
+    label.new(signalCandleMidTime, wccLong15 ? wccSignalLow15 : wccSignalHigh15, (wccLong15 ? "WCC LONG - 15m" : "WCC SHORT - 15m") + "\\n" + str.format_time(wccSignalBarTime15, "yyyy-MM-dd HH:mm", syminfo.timezone), xloc=xloc.bar_time, yloc=yloc.price, style=wccLong15 ? label.style_label_up : label.style_label_down, color=color.new(signalCandleColor, 10), textcolor=color.white, size=size.small)
 
 int priorClosedTrades = nz(strategy.closedtrades[1], 0)
 int totalClosedTrades = strategy.closedtrades
