@@ -524,25 +524,24 @@ plotshape(showSignals and Final_longCondition, text = "▲", style = shape.label
 plotshape(showSignals and Final_shortCondition, text = "▼", style = shape.labeldown, textcolor = color.white, color = color.red, location = location.abovebar, title = "Sell signal (not fill)", size = size.tiny)
 
 // Each closed trade gets its true historical fill levels, including trades
-// that opened and closed within one candle. TradingView keeps 500 line objects.
+// that opened and closed within one candle. Exit drawings use the exact recorded
+// fill timestamp rather than the containing bar index, so intrabar exits are
+// anchored to their execution time instead of appearing at the next bar close.
 int previousClosed = nz(strategy.closedtrades[1], 0)
 int latestClosed = strategy.closedtrades
-float exitFill = na
-color exitColor = na
 if latestClosed > previousClosed
     for tradeNo = previousClosed to latestClosed - 1
         int entryBar = strategy.closedtrades.entry_bar_index(tradeNo)
-        int exitBar = strategy.closedtrades.exit_bar_index(tradeNo)
+        int exitTime = strategy.closedtrades.exit_time(tradeNo)
         float ep = strategy.closedtrades.entry_price(tradeNo)
         float xp = strategy.closedtrades.exit_price(tradeNo)
         color pnlColor = strategy.closedtrades.profit(tradeNo) > 0 ? color.lime : color.red
         if showEntry
-            line.new(entryBar, ep, math.max(entryBar + 1, exitBar), ep, xloc = xloc.bar_index, color = color.yellow, style = line.style_dotted, width = 1)
+            line.new(entryBar, ep, math.max(entryBar + 1, strategy.closedtrades.exit_bar_index(tradeNo)), ep, xloc = xloc.bar_index, color = color.yellow, style = line.style_dotted, width = 1)
         if showExit
-            line.new(exitBar, xp, exitBar + 1, xp, xloc = xloc.bar_index, color = pnlColor, width = 2)
-        exitFill := xp
-        exitColor := pnlColor
-plot(showExit ? exitFill : na, "Actual exit fill", color = exitColor, style = plot.style_cross, linewidth = 3)
+            int exitLineEndTime = exitTime + int(timeframe.in_seconds(timeframe.period) * 1000)
+            line.new(exitTime, xp, exitLineEndTime, xp, xloc = xloc.bar_time, color = pnlColor, width = 2)
+            label.new(exitTime, xp, "✓", xloc = xloc.bar_time, yloc = yloc.price, style = label.style_label_center, color = color.new(pnlColor, 100), textcolor = pnlColor, size = size.small)
 
 // ─── CORNIX ORDER-FILL ALERTS ────────────────────────────────────────────
 // Create the TradingView alert using: Order fills only
