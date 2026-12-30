@@ -460,7 +460,7 @@ if timeframe.in_seconds(timeframe.period) != 60
 [wccLong15, wccShort15, wccExitLong15, wccExitShort15, wccLongEntryRef15, wccShortEntryRef15, wccSignalBarTime15, wccSignalClose15] =
     request.security(syminfo.tickerid, WCC_SIGNAL_TF, f_wcc_signal_engine(), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
 
-bool isSignalTimeframeClose = true and time_close == time_close(WCC_SIGNAL_TF)
+bool isSignalTimeframeClose = barstate.isconfirmed and time_close == time_close(WCC_SIGNAL_TF)
 var int lastProcessedSignalBarTime = na
 bool isNewConfirmedSignalBar = isSignalTimeframeClose and (na(lastProcessedSignalBarTime) or wccSignalBarTime15 != lastProcessedSignalBarTime)
 if isNewConfirmedSignalBar
