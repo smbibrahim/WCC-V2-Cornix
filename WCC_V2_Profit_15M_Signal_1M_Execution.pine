@@ -463,7 +463,7 @@ if timeframe.in_seconds(timeframe.period) != 60
 
 bool isSignalTimeframeClose = barstate.isconfirmed and time_close == time_close(WCC_SIGNAL_TF)
 var int lastProcessedSignalBarTime = na
-bool isNewConfirmedSignalBar = isSignalTimeframeClose and (na(lastProcessedSignalBarTime) or wccSignalBarTime15 != lastProcessedSignalBarTime)
+bool isNewConfirmedSignalBar = isSignalTimeframeClose and not na(wccSignalBarTime15) and (na(lastProcessedSignalBarTime) or wccSignalBarTime15 != lastProcessedSignalBarTime)
 if isNewConfirmedSignalBar
     lastProcessedSignalBarTime := wccSignalBarTime15
 
