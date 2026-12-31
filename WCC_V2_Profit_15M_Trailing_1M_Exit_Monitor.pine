@@ -3,7 +3,7 @@
 strategy(title="WCC V2 | 15M Trailing + 1M Exit Monitor", shorttitle="WCC V2 15m/1m Monitor", overlay=true, initial_capital=1000, pyramiding=1, calc_on_order_fills=false, calc_on_every_tick=true, process_orders_on_close=false, default_qty_type=strategy.fixed, default_qty_value=1, commission_type=strategy.commission.percent, commission_value=0.04, slippage=0, margin_long=5, margin_short=5, max_lines_count=500, max_labels_count=500)
 // 20x notional sizing with 2% equity allocated to initial collateral + entry fee.
 // TradingView margin simulation is NOT Binance isolated liquidation or funding.
-// Original WCC signal/state machine and native dynamic trailing logic retained.
+// Original WCC signal/state machine and trailing activation/offset formulas retained; stop execution is stepped at 15m closes and monitored with 1m intrabars.
 
 
 // VARIABLES
@@ -457,7 +457,7 @@ if timeframe.in_seconds(timeframe.period) != 900
 
 // The strategy remains on 15m. These arrays expose each available 1m candle
 // inside the current 15m bar for automatic first-touch timestamp detection.
-[monitorTimes1m, monitorOpens1m, monitorHighs1m, monitorLows1m, monitorCloses1m] = request.security_lower_tf(syminfo.tickerid, "1", [time, open, high, low, close])
+[monitorTimes1m, monitorOpens1m, monitorHighs1m, monitorLows1m] = request.security_lower_tf(syminfo.tickerid, "1", [time, open, high, low])
 
 // Stop orders submitted at the previous 15m close are the levels monitored
 // throughout the current 15m candle.
@@ -506,8 +506,8 @@ string cornixPair = "#" + syminfo.basecurrency + "/" + syminfo.currency
 string cornixCloseCommand = "/close " + cornixPair
 
 // Cornix accepts numeric TP/SL fields. These are deliberately distant
-// 50%-from-entry reference levels; the strategy's real exits remain its
-// original native dynamic trailing / optional SL orders.
+// 50%-from-entry reference levels; strategy exits use the 15m trailing stop
+// levels and optional fixed SL, monitored against 1m intrabar candles.
 float cornixLongTarget = math.round_to_mintick(close * 1.5)
 float cornixLongStop = math.round_to_mintick(close * 0.5)
 float cornixShortTarget = math.round_to_mintick(close * 0.5)
@@ -687,7 +687,7 @@ if barstate.islast
 // Message field: {{strategy.order.alert_message}}
 // Entry field values use the signal-bar close, not a guaranteed exchange fill.
 // The 50% TP/SL values are distant Cornix parser references; actual strategy
-// exits continue to be controlled by the original trailing/optional SL logic.
+// exits continue to be controlled by the 15m trailing / optional SL stop levels.
 
 // Original signal bar coloring (visual only).
 os5 = 0.
