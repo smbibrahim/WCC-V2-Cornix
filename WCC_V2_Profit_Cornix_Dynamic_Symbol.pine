@@ -1,8 +1,9 @@
 //@version=5
 
-strategy(title="WCC V2 Profit | Dynamic Pair", shorttitle="WCC V2", overlay=true, initial_capital=1000, pyramiding=1, calc_on_order_fills=false, calc_on_every_tick=false, process_orders_on_close=false, default_qty_type=strategy.fixed, default_qty_value=1, commission_type=strategy.commission.percent, commission_value=0.04, slippage=0, margin_long=5, margin_short=5, max_lines_count=500, max_labels_count=500)
-// 20x notional sizing with 2% equity allocated to initial collateral + entry fee.
-// TradingView margin simulation is NOT Binance isolated liquidation or funding.
+strategy(title="WCC V2 Profit | Dynamic Pair", shorttitle="WCC V2", overlay=true, initial_capital=1000, pyramiding=1, calc_on_order_fills=false, calc_on_every_tick=false, process_orders_on_close=false, default_qty_type=strategy.fixed, default_qty_value=1, commission_type=strategy.commission.percent, commission_value=0.04, slippage=0, margin_long=10, margin_short=10, max_lines_count=500, max_labels_count=500)
+// Default TradingView margin is 10% (10x). Order sizing and Cornix leverage
+// are configurable below. Match Strategy Properties if the leverage input changes.
+// TradingView does NOT simulate Binance isolated-vs-cross liquidation or funding.
 // Original WCC signal/state machine and native dynamic trailing logic retained.
 
 
@@ -426,15 +427,37 @@ testPeriod  = time >= start_date and time <= end_date ? true : false
 
 
 
-// ─── POSITION SIZING ───────────────────────────────────────────────────
-// The 2% budget includes initial margin and entry commission.
-// With SL disabled this is a collateral budget, not a guaranteed 2% maximum loss.
-equityRiskPct = input.float(2.0, "Equity collateral budget %", minval = 0.01, maxval = 100, step = 0.1, group = "Position sizing")
-qtyStep = input.float(0.001, "Quantity step", minval = 0.000001, step = 0.001, group = "Position sizing")
-float leverage = 20.0
+// ─── POSITION SIZING + CONFIGURABLE LEVERAGE ───────────────────────────
+// Fixed Trade Amount and % of Equity are collateral budgets (including an
+// estimated entry fee). Position notional = collateral / (1 / leverage + fee).
+// % Risk sizes notional from the selected risk budget and stop-distance model.
+// If Act_sl is OFF, % Risk remains a sizing estimate unless Cornix applies the
+// stop included in the signal. It does not create a Pine protective stop.
+sizingMode = input.string("% of Equity", "Position Sizing Mode", options = ["Fixed Trade Amount", "% of Equity", "% Risk"], group = "Position sizing")
+leverageInput = input.float(10.0, "Leverage (X) — match Strategy Properties", minval = 1.0, maxval = 125.0, step = 1.0, group = "Position sizing")
+marginModeInput = input.string("Isolated", "Cornix Margin Mode", options = ["Isolated", "Cross"], group = "Position sizing")
+fixedTradeAmount = input.float(20.0, "Fixed Trade Amount / Collateral (USDT)", minval = 0.01, step = 1.0, group = "Position sizing")
+equityAllocationPct = input.float(2.0, "Collateral Budget (% of Equity)", minval = 0.01, maxval = 100.0, step = 0.1, group = "Position sizing")
+riskPerTradePct = input.float(1.0, "Risk per Trade (% of Equity)", minval = 0.01, maxval = 20.0, step = 0.1, group = "Position sizing")
+riskStopDistancePct = input.float(3.0, "Risk Sizing Stop Distance (%)", minval = 0.05, step = 0.05, group = "Position sizing")
+riskMaxCollateralPct = input.float(20.0, "Risk Mode Maximum Collateral (% Equity)", minval = 0.1, maxval = 100.0, step = 0.5, group = "Position sizing")
+qtyStep = input.float(0.001, "Quantity Step", minval = 0.000001, step = 0.001, group = "Position sizing")
+
 float entryFeeRate = 0.0004
-float equityBudget = math.max(strategy.equity, 0) * equityRiskPct / 100
-float rawQty = equityBudget / (close * syminfo.pointvalue * (1 / leverage + entryFeeRate))
+float sizingEquity = math.max(strategy.equity, 0.0)
+float collateralCostFactor = 1.0 / leverageInput + entryFeeRate
+float fixedNotional = collateralCostFactor > 0 ? fixedTradeAmount / collateralCostFactor : 0.0
+float equityCollateralBudget = sizingEquity * equityAllocationPct / 100.0
+float equityNotional = collateralCostFactor > 0 ? equityCollateralBudget / collateralCostFactor : 0.0
+float riskCash = sizingEquity * riskPerTradePct / 100.0
+float riskDistance = math.max(riskStopDistancePct / 100.0, 0.000001)
+float riskNotionalRaw = riskCash / riskDistance
+float riskCollateralCap = sizingEquity * riskMaxCollateralPct / 100.0
+float riskNotionalCap = collateralCostFactor > 0 ? riskCollateralCap / collateralCostFactor : 0.0
+float riskNotional = math.min(riskNotionalRaw, riskNotionalCap)
+float selectedNotional = sizingMode == "Fixed Trade Amount" ? fixedNotional : sizingMode == "% of Equity" ? equityNotional : riskNotional
+float contractValue = close * syminfo.pointvalue
+float rawQty = contractValue > 0 ? selectedNotional / contractValue : 0.0
 float orderQty = math.floor(rawQty / qtyStep + 1e-9) * qtyStep
 
 // The next available tick is the order fill; sizing uses the signal close.
@@ -451,33 +474,43 @@ float shortOffsetTicks = low * (ts / 100) * pips_corection
 float longLossTicks = Act_sl ? math.abs((last_open_longCondition * (1 - sl / 100)) - last_open_longCondition) * pips_corection : na
 float shortLossTicks = Act_sl ? math.abs((last_open_shortCondition * (1 + sl / 100)) - last_open_shortCondition) * pips_corection : na
 
-// Dynamic Cornix pair formatting. Example: SOLUSDT.P -> #SOL/USDT.
+// ─── CORNIX SYMBOL + DOCUMENTED SIGNAL FORMAT ──────────────────────────
+// Example: BLESSUSDT.P -> #BLESS/USDT; every stop/trailing/WCC close uses this pair.
 string cornixPair = "#" + syminfo.basecurrency + "/" + syminfo.currency
 string cornixCloseCommand = "/close " + cornixPair
 
-// Cornix accepts numeric TP/SL fields. These are deliberately distant
-// 50%-from-entry reference levels; the strategy's real exits remain its
-// original native dynamic trailing / optional SL orders.
+// Preserve the prior distant TP/SL parser references for non-risk modes.
+// In % Risk mode, provide the configured risk stop so Cornix can calculate size.
+// This Cornix stop is independent of the TradingView Act_sl setting.
+float cornixStopDistancePct = sizingMode == "% Risk" ? riskStopDistancePct : Act_sl ? sl : 50.0
 float cornixLongTarget = math.round_to_mintick(close * 1.5)
-float cornixLongStop = math.round_to_mintick(close * 0.5)
 float cornixShortTarget = math.round_to_mintick(close * 0.5)
-float cornixShortStop = math.round_to_mintick(close * 1.5)
+float cornixLongStop = math.round_to_mintick(close * (1.0 - cornixStopDistancePct / 100.0))
+float cornixShortStop = math.round_to_mintick(close * (1.0 + cornixStopDistancePct / 100.0))
 
-string cornixLongEntryMessage = "📟  Pair: " + cornixPair +
-     "\nExchange: BINANCE FUTURES" +
-     "\nDirection: LONG" +
-     "\nLeverage: 20x (Isolated)" +
-     "\n\nEntry: " + str.tostring(close, format.mintick) +
-     "\nTarget: " + str.tostring(cornixLongTarget, format.mintick) +
-     "\nStoploss: " + str.tostring(cornixLongStop, format.mintick)
+string cornixLeverageDirective = "Leverage: " + marginModeInput + " (" + str.tostring(leverageInput, "0.##") + "X)"
+// Cornix parses percentage allocation and Risk Management from the signal.
+// Fixed USD amount is set in the Cornix Signals Bot's Amount per Trade settings.
+string cornixSizingDirective = sizingMode == "% of Equity" ? "\nAmount per trade: " + str.tostring(equityAllocationPct, "0.##") + "%" :
+     sizingMode == "% Risk" ? "\nRisk management: Risk " + str.tostring(riskPerTradePct, "0.##") + "% of your portfolio" : ""
 
-string cornixShortEntryMessage = "📟  Pair: " + cornixPair +
-     "\nExchange: BINANCE FUTURES" +
-     "\nDirection: SHORT" +
-     "\nLeverage: 20x (Isolated)" +
-     "\n\nEntry: " + str.tostring(close, format.mintick) +
-     "\nTarget: " + str.tostring(cornixShortTarget, format.mintick) +
-     "\nStoploss: " + str.tostring(cornixShortStop, format.mintick)
+string cornixLongEntryMessage = "⚡ " + cornixPair +
+     "\nExchanges: Binance Futures" +
+     "\nSignal Type: Regular (Long)" +
+     "\n" + cornixLeverageDirective +
+     cornixSizingDirective +
+     "\nEntry: " + str.tostring(close, format.mintick) +
+     "\nTake-Profit Targets:\n1) " + str.tostring(cornixLongTarget, format.mintick) +
+     "\nStop Targets:\n1) " + str.tostring(cornixLongStop, format.mintick)
+
+string cornixShortEntryMessage = "⚡ " + cornixPair +
+     "\nExchanges: Binance Futures" +
+     "\nSignal Type: Regular (Short)" +
+     "\n" + cornixLeverageDirective +
+     cornixSizingDirective +
+     "\nEntry: " + str.tostring(close, format.mintick) +
+     "\nTake-Profit Targets:\n1) " + str.tostring(cornixShortTarget, format.mintick) +
+     "\nStop Targets:\n1) " + str.tostring(cornixShortStop, format.mintick)
 
 // Preserve original entry, exit, reversal and trailing calculations.
 // Only attach Cornix-compatible order-fill messages.
@@ -492,6 +525,15 @@ if Final_XlongCondition0
     strategy.close("long", comment = "⚠️", alert_message = cornixCloseCommand)
 if Final_XshortCondition0
     strategy.close("short", comment = "⚠️", alert_message = cornixCloseCommand)
+
+// Cornix does not share TradingView's automatic strategy.entry reversal.
+// Send a separate close command for the existing Cornix position first.
+bool cornixReverseLongToShort = strategy.position_size > 0 and submitShort
+bool cornixReverseShortToLong = strategy.position_size < 0 and submitLong
+if cornixReverseLongToShort and not Final_XlongCondition0
+    alert(cornixCloseCommand, alert.freq_once_per_bar_close)
+if cornixReverseShortToLong and not Final_XshortCondition0
+    alert(cornixCloseCommand, alert.freq_once_per_bar_close)
 
 // ─── ACCURATE CHART PLOTS ───────────────────────────────────────────────
 // Yellow: actual filled average entry, visible only while in a trade.
@@ -542,11 +584,12 @@ if currentClosedTrades > previousClosedTrades
             label.new(exitBarIndex, exitFillPrice, "✓", xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_center, color = color.new(exitMarkerColor, 100), textcolor = exitMarkerColor, size = size.small)
 
 // ─── CORNIX ORDER-FILL ALERTS ────────────────────────────────────────────
-// Create the TradingView alert using: Order fills only
-// Message field: {{strategy.order.alert_message}}
+// Create the TradingView alert using: Order fills and alert() function calls.
+// Message field: {{strategy.order.alert_message}} (used for order-fill events).
+// The two reversal alert() calls send the close command before the opposite entry fills.
 // Entry field values use the signal-bar close, not a guaranteed exchange fill.
-// The 50% TP/SL values are distant Cornix parser references; actual strategy
-// exits continue to be controlled by the original trailing/optional SL logic.
+// For % Risk, the message stop uses Risk Sizing Stop Distance; Cornix risk sizing
+// requires a stop. TradingView's optional Act_sl remains independently controlled.
 
 // Original signal bar coloring (visual only).
 os5 = 0.
