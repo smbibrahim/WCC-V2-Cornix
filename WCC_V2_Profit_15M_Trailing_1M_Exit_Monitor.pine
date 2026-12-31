@@ -500,6 +500,17 @@ if monitorIntrabarCount > 0
             firstShortTouchTime1m := intrabarTime
             firstShortTouchPrice1m := math.max(intrabarOpen, shortStopForThisBar)
 
+var int pendingLongTouchTime1m = na
+var int pendingShortTouchTime1m = na
+var float pendingLongTouchPrice1m = na
+var float pendingShortTouchPrice1m = na
+if not na(firstLongTouchTime1m)
+    pendingLongTouchTime1m := firstLongTouchTime1m
+    pendingLongTouchPrice1m := firstLongTouchPrice1m
+if not na(firstShortTouchTime1m)
+    pendingShortTouchTime1m := firstShortTouchTime1m
+    pendingShortTouchPrice1m := firstShortTouchPrice1m
+
 
 // Dynamic Cornix pair formatting. Example: SOLUSDT.P -> #SOL/USDT.
 string cornixPair = "#" + syminfo.basecurrency + "/" + syminfo.currency
@@ -650,14 +661,22 @@ if strategy.closedtrades > priorClosedTradesForMonitor
         int markerTime = strategy.closedtrades.exit_time(tradeNumber)
         float markerPrice = strategy.closedtrades.exit_price(tradeNumber)
         bool minuteMatched = false
-        if closedEntryId == "long" and closedExitId == "✅ LONG" and not na(firstLongTouchTime1m)
-            markerTime := firstLongTouchTime1m
-            markerPrice := firstLongTouchPrice1m
+        int selectedLongTouchTime = not na(firstLongTouchTime1m) ? firstLongTouchTime1m : pendingLongTouchTime1m
+        int selectedShortTouchTime = not na(firstShortTouchTime1m) ? firstShortTouchTime1m : pendingShortTouchTime1m
+        float selectedLongTouchPrice = not na(firstLongTouchTime1m) ? firstLongTouchPrice1m : pendingLongTouchPrice1m
+        float selectedShortTouchPrice = not na(firstShortTouchTime1m) ? firstShortTouchPrice1m : pendingShortTouchPrice1m
+        if closedEntryId == "long" and closedExitId == "✅ LONG" and not na(selectedLongTouchTime)
+            markerTime := selectedLongTouchTime
+            markerPrice := selectedLongTouchPrice
             minuteMatched := true
-        if closedEntryId == "short" and closedExitId == "✅ SHORT" and not na(firstShortTouchTime1m)
-            markerTime := firstShortTouchTime1m
-            markerPrice := firstShortTouchPrice1m
+            pendingLongTouchTime1m := na
+            pendingLongTouchPrice1m := na
+        if closedEntryId == "short" and closedExitId == "✅ SHORT" and not na(selectedShortTouchTime)
+            markerTime := selectedShortTouchTime
+            markerPrice := selectedShortTouchPrice
             minuteMatched := true
+            pendingShortTouchTime1m := na
+            pendingShortTouchPrice1m := na
         if minuteMatched
             lastIntrabarExitTime1m := markerTime
         color markerColor = strategy.closedtrades.profit(tradeNumber) >= 0 ? color.lime : color.red
