@@ -56,3 +56,40 @@ The pair is built from TradingView's symbol metadata; it is not hardcoded to one
 ## Secrets
 
 Do not commit Telegram bot tokens, chat IDs, Binance API keys, or webhook secrets to this repository.
+
+ 
+## WCC V2 — 15m trailing / 1m exit monitor (15m chart)
+
+A separate experimental strategy fork is provided:
+
+- `WCC_V2_Profit_15M_Trailing_1M_Exit_Monitor.pine`
+- Strategy title: **WCC V2 | 15M Trailing + 1M Exit Monitor**
+- Run it on a **15-minute chart**.
+
+### Design
+
+- WCC entry/state calculations remain on the 15-minute chart. Entry orders are submitted only when the 15-minute candle is confirmed.
+- The original 1.3% trailing activation distance and dynamic offset interpolation formula are retained.
+- The active trailing stop is recalculated and advanced only at confirmed 15-minute closes. The stop order then remains active during the next 15-minute candle.
+- `request.security_lower_tf()` retrieves the available ordered 1-minute candles inside each 15-minute candle. The script finds the first 1-minute candle whose range touches the stop and places the exit marker at that minute and price.
+- The strategy uses separate LONG and SHORT price-based protective orders. Their fill alerts retain the Cornix `/close #BASE/QUOTE` message.
+- The optional fixed SL distance remains available and is combined with the trailing stop using the tighter stop price.
+
+### Important execution and backtest limits
+
+- `calc_on_every_tick=true` allows the live strategy to recalculate on realtime ticks. WCC entry decisions remain gated to the confirmed 15-minute close.
+- On live bars, the native price-based stop order can trigger as price reaches it. The 1-minute intrabar array is used to identify and label the first available minute that touched the stop.
+- The trailing level itself changes only after a 15-minute candle confirms. If activation or a new favourable extreme occurs during a 15-minute candle, the revised trailing level is submitted after that candle closes and applies to subsequent price movement. This is a deliberate 15-minute trailing cadence.
+- On historical 15-minute bars, TradingView's native Strategy Tester still uses its 15-minute broker-emulator assumptions for fill simulation and P&L. The lower-timeframe array can identify the first 1-minute candle that touched the submitted stop and anchor the marker to it; it does not turn the native Strategy Tester into a true 1-minute fill simulator.
+- The 1-minute data available to `request.security_lower_tf()` is limited by TradingView's plan and data availability. When an intrabar array is empty or does not include the relevant minute, the chart marker falls back to TradingView's recorded exit time.
+- The script has been committed and structurally checked but has not been compiled or backtested in TradingView. Test it on Binance Futures Demo before replacing the original WCC alert.
+
+### Alert setup
+
+Create a new strategy alert for this fork, choose **Order fills only**, and use:
+
+```text
+{{strategy.order.alert_message}}
+```
+
+Use the Cornix webhook URL. Do not run this experimental fork simultaneously with the original WCC strategy for the same symbol unless duplicate orders are intentional.
