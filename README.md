@@ -2,94 +2,108 @@
 
 ## Active strategy: original WCC 15-minute
 
-Use this file for the original WCC logic and Cornix integration:
+Use this file for the active WCC V2 logic and Cornix integration:
 
 - `WCC_V2_Profit_Cornix_Dynamic_Symbol.pine`
 - TradingView strategy title: **WCC V2 Profit | Dynamic Pair**
 - Apply it to the symbol's **15-minute chart**.
+- This remains the active strategy. The 15m-signal/1m-execution scripts are experimental forks and should not be added alongside it for the same symbol.
 
-The experimental combined 15m-signal/1m-execution fork is not the active strategy for this setup.
+## Position sizing modes
 
-## Where to configure the Cornix alert
+The active Pine script now has three selectable sizing modes under **Position sizing**.
 
-The Cornix alert is created in **TradingView**, not in Pine Editor and not in the Render service.
+### 1. Fixed Trade Amount
 
-1. Open the required Binance USDT perpetual chart and set it to **15 minutes**.
-2. Add **WCC V2 Profit | Dynamic Pair** to the chart.
-3. Click **Create Alert**.
-4. Under **Condition**, choose **WCC V2 Profit | Dynamic Pair**.
-5. Choose **Order fills only**.
-6. In the **Message** field, paste exactly:
+- Pine input: **Fixed Trade Amount / Collateral (USDT)**.
+- The value is treated as the collateral budget per trade, including the estimated entry fee; the strategy converts it to notional using the selected leverage.
+- For Cornix, configure the Signals Bot **Amount per Trade** as **Fixed USD Amount** with the same collateral amount. Cornix does not receive a fixed-USD amount from a free-text signal directive; this is a bot-side setting.
+
+### 2. % of Equity
+
+- Pine input: **Collateral Budget (% of Equity)**.
+- Default: **2%**.
+- The Cornix message includes `Amount per trade: 2%` (or the selected percentage).
+- TradingView sizes from Strategy Tester equity. Cornix calculates the percentage against its own portfolio balance for the pair, so the two quantities can differ.
+
+### 3. % Risk
+
+- Pine inputs: **Risk per Trade (% of Equity)**, **Risk Sizing Stop Distance (%)**, and **Risk Mode Maximum Collateral (% Equity)**.
+- The strategy estimates notional size as risk budget divided by the configured stop distance, with a maximum collateral cap.
+- The Cornix signal includes a Risk Management directive and a stop price so Cornix can calculate its risk-based amount.
+- **Important:** Risk sizing is only a sizing model. If the Pine optional fixed SL is disabled, the TradingView backtest does not have that protective stop. The Cornix signal still includes the risk-sizing stop; therefore Cornix execution can differ from TradingView's Strategy Tester.
+
+## Leverage and margin mode
+
+- Defaults: **10x Isolated**.
+- The entry message generates the selected directive dynamically, for example `Leverage: Isolated (10X)`.
+- Set the Cornix Signals Bot leverage configuration to **Channel** to follow the signal's margin mode and multiplier. A Personal/Exactly-X configuration can override the signal.
+- TradingView's strategy declaration has default `margin_long=10` and `margin_short=10`, which corresponds to 10x. The **Leverage (X)** input changes order sizing and the Cornix message. Pine does not allow a normal input to dynamically change the declaration's `margin_long` / `margin_short` values. When changing the leverage input away from 10x, also set TradingView Strategy Settings → Properties → Long/Short leverage to the same multiplier. The required margin percentage is 100 divided by the leverage multiplier.
+- Isolated/Cross is sent to Cornix. TradingView's broker emulator does not simulate Binance's isolated-vs-cross liquidation, funding, or exchange-specific margin rules.
+
+## Cornix signal format and alerts
+
+The active script sends a structured signal containing:
+
+- Pair in dynamic `#BASE/QUOTE` format.
+- `Exchanges: Binance Futures`.
+- `Signal Type: Regular (Long/Short)`.
+- Dynamic leverage and margin mode.
+- Percentage amount or Risk Management directive when selected.
+- Entry, Take-Profit Targets, and Stop Targets.
+
+For **Fixed Trade Amount**, set the same fixed USD collateral amount in the Cornix bot configuration; no unsupported fixed-USD text directive is added to the signal.
+
+The native trailing-stop exit, optional fixed-SL exit, WCC logical close, and opposite-direction reversal all send:
+
+```text
+/close #BASE/QUOTE
+```
+
+### TradingView alert setup
+
+1. Apply **WCC V2 Profit | Dynamic Pair** to the required Binance USDT perpetual chart on 15 minutes.
+2. Create a new alert after adding/updating the script.
+3. Select the strategy condition.
+4. Choose **Order fills and alert() function calls**. This is needed for the pre-close command on an opposite-direction reversal.
+5. For the order-fill Message field, use exactly:
 
 ```text
 {{strategy.order.alert_message}}
 ```
 
-7. Open **Notifications** and enable **Webhook URL**.
-8. Paste the webhook URL supplied by your configured Cornix bot.
-9. Create the alert.
+6. Enable Webhook URL and paste the webhook URL provided by the Cornix bot.
+7. Set the Cornix Signals Bot leverage setting to **Channel** if it should follow the message.
 
-Use the Cornix webhook URL for trade execution. Do not use the Render Telegram relay URL for this Cornix strategy alert. The Render relay is a separate Telegram-forwarding service.
+Existing TradingView alerts keep a snapshot of the script and settings from when they were created. Recreate the alert after changing or replacing the strategy.
 
-## Messages sent by this strategy
+### TP/SL notes
 
-- Long entry fill: formatted Cornix LONG message, including the dynamic `#BASE/QUOTE` pair.
-- Short entry fill: formatted Cornix SHORT message, including the dynamic `#BASE/QUOTE` pair.
-- Native trailing-stop exit, optional SL exit, or WCC logical close: `/close #BASE/QUOTE`.
+- The strategy's actual profit exits remain controlled by the WCC native dynamic trailing logic and WCC logical-close conditions.
+- The Cornix message carries numeric TP/SL parser targets. In non-risk modes, the distant legacy 50%-from-entry levels are retained when the Pine fixed SL is off; when fixed SL is on, the configured SL distance is used.
+- Cornix may treat these parsed targets as actual bot-side TP/SL orders. Validate the behavior in Binance Futures Demo before live use.
+- Entry values use the signal-bar close, not a guaranteed exchange fill price.
+- Quantity-step default is 0.001. Verify the contract's lot-size precision for every pair.
 
-The pair is built from TradingView's symbol metadata; it is not hardcoded to one coin.
+## Render service: `wcc-v2-cornix`
 
-## Important
+The Render service connected to this repository is a **Telegram relay**, not a trading engine and not a Cornix execution webhook.
 
-- Select **Order fills only** so TradingView sends the `alert_message` attached to each strategy order.
-- Recreate the alert after changing or replacing the strategy. Existing TradingView alerts keep a snapshot of the script and settings from when they were created.
-- Use Binance Futures Demo for testing before live use.
-- The strategy message's Entry/Target/Stoploss references are not guaranteed to equal the exchange's actual fill prices. Confirm the Cornix bot's TP/SL parsing and settings before live use.
-- Leverage in the entry message is 20x; ensure the Binance/Cornix bot uses the intended leverage.
-- Quantity-step default is 0.001; verify the contract's lot-size precision for every pair.
-- This original strategy does not require Bar Magnifier or a Premium TradingView plan.
+- `GET /health` reports service health.
+- `POST /webhook` forwards the received message text to the configured Telegram chat.
+- It uses Render environment variable names `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+- Do **not** use the Render relay URL as the Cornix strategy webhook. TradingView strategy alerts for Cornix should use the webhook URL supplied by Cornix directly.
+- The Render service is configured for automatic deployment from the repository's `main` branch. Updating the Pine source or README can trigger a redeploy of the unchanged Node relay; the relay itself does not calculate sizing or leverage.
 
-## Experimental fork
+## Experimental forks
 
-`WCC_V2_Profit_15M_Signal_1M_Execution.pine` is an experimental separate strategy. Do not add it alongside the original strategy for the same symbol while using the original Cornix alert.
+These are separate research scripts, not the active strategy for the original WCC setup:
+
+- `WCC_V2_Profit_15M_Signal_1M_Execution.pine`
+- `WCC_V2_Profit_15M_Trailing_1M_Exit_Monitor.pine`
+
+Do not run an experimental fork alongside the active strategy for the same symbol unless duplicate execution is intentional.
 
 ## Secrets
 
 Do not commit Telegram bot tokens, chat IDs, Binance API keys, or webhook secrets to this repository.
-
- 
-## WCC V2 — 15m trailing / 1m exit monitor (15m chart)
-
-A separate experimental strategy fork is provided:
-
-- `WCC_V2_Profit_15M_Trailing_1M_Exit_Monitor.pine`
-- Strategy title: **WCC V2 | 15M Trailing + 1M Exit Monitor**
-- Run it on a **15-minute chart**.
-
-### Design
-
-- WCC entry/state calculations remain on the 15-minute chart. Entry orders are submitted only when the 15-minute candle is confirmed.
-- The original 1.3% trailing activation distance and dynamic offset interpolation formula are retained.
-- The active trailing stop is recalculated and advanced only at confirmed 15-minute closes. The stop order then remains active during the next 15-minute candle.
-- `request.security_lower_tf()` retrieves the available ordered 1-minute candles inside each 15-minute candle. The script finds the first 1-minute candle whose range touches the stop and places the exit marker at that minute and price.
-- The strategy uses separate LONG and SHORT price-based protective orders. Their fill alerts retain the Cornix `/close #BASE/QUOTE` message.
-- The optional fixed SL distance remains available and is combined with the trailing stop using the tighter stop price.
-
-### Important execution and backtest limits
-
-- `calc_on_every_tick=true` allows the live strategy to recalculate on realtime ticks. WCC entry decisions remain gated to the confirmed 15-minute close.
-- On live bars, the native price-based stop order can trigger as price reaches it. The 1-minute intrabar array is used to identify and label the first available minute that touched the stop.
-- The trailing level itself changes only after a 15-minute candle confirms. If activation or a new favourable extreme occurs during a 15-minute candle, the revised trailing level is submitted after that candle closes and applies to subsequent price movement. This is a deliberate 15-minute trailing cadence.
-- On historical 15-minute bars, TradingView's native Strategy Tester still uses its 15-minute broker-emulator assumptions for fill simulation and P&L. The lower-timeframe array can identify the first 1-minute candle that touched the submitted stop and anchor the marker to it; it does not turn the native Strategy Tester into a true 1-minute fill simulator.
-- The 1-minute data available to `request.security_lower_tf()` is limited by TradingView's plan and data availability. When an intrabar array is empty or does not include the relevant minute, the chart marker falls back to TradingView's recorded exit time.
-- The script has been committed and structurally checked but has not been compiled or backtested in TradingView. Test it on Binance Futures Demo before replacing the original WCC alert.
-
-### Alert setup
-
-Create a new strategy alert for this fork, choose **Order fills only**, and use:
-
-```text
-{{strategy.order.alert_message}}
-```
-
-Use the Cornix webhook URL. Do not run this experimental fork simultaneously with the original WCC strategy for the same symbol unless duplicate orders are intentional.
